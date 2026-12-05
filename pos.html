@@ -699,7 +699,7 @@ input[type=date],#cash{
 <main class="wrap">
   <section id="v-pos"><div class="olbar" id="olbar" hidden></div><div id="menuCats"></div><div id="menu" class="menu-grid"></div></section>
   <section id="v-orders" hidden><div class="box"><h3>線上訂單（客人按「送出訂單給店家」後出現）</h3><p class="note" id="ostat"></p>
-    <div class="ops" style="margin:8px 0 12px"><button class="mini" id="shareBtn" type="button">📤 分享點餐連結</button><button class="mini" id="alarmBtn" type="button">🔔 提示音：開</button><button class="mini" id="testBtn" type="button">🔊 測試提示音</button><button class="mini" id="lockBtn" type="button">☀️ 螢幕常亮：關</button><button class="mini" id="sortBtn" type="button">↕ 排序：下單時間（新→舊）</button><button class="mini" id="printWBtn" type="button">🖨️ 紙寬：80mm</button><button class="mini" id="autoPrintBtn" type="button">🖨️ 新訂單自動列印：關</button></div><div id="olist"></div></div>
+    <div class="ops" style="margin:8px 0 12px"><button class="mini" id="shareBtn" type="button">📤 分享點餐連結</button><button class="mini" id="alarmBtn" type="button">🔔 提示音：開</button><button class="mini" id="testBtn" type="button">🔊 測試提示音</button><button class="mini" id="lockBtn" type="button">☀️ 螢幕常亮：關</button><button class="mini" id="sortBtn" type="button">↕ 排序：下單時間（新→舊）</button><button type="button" class="mini" id="oldClr">清除昨天以前的舊單</button><button class="mini" id="printWBtn" type="button">🖨️ 紙寬：80mm</button><button class="mini" id="autoPrintBtn" type="button">🖨️ 新訂單自動列印：關</button></div><div id="olist"></div></div>
     <div class="box"><h3>時段管理（封鎖的時段，客人頁會劃掉）</h3>
       <div class="ops" style="margin-bottom:10px;flex-wrap:wrap">
         <button class="mini" id="holidayNoticeBtn" type="button">📢 公告今日公休</button>
@@ -725,7 +725,7 @@ input[type=date],#cash{
         <button class="mini" id="bk">下載備份</button>
         <button class="mini" id="rs">還原備份</button>
         <button class="mini" id="csv">匯出 CSV</button>
-        <button class="mini" id="wipe">清除全部交易</button>
+        <button class="mini" id="wipe">清除全部交易</button><button class="mini" id="pwSet">🔒 設定登入密碼</button>
       </div>
       <input type="file" id="file" accept="application/json,.json" hidden>
       <p class="note">資料只存在這支手機的瀏覽器裡。換手機、清除網站資料前，請先「下載備份」。</p>
@@ -779,6 +779,55 @@ input[type=date],#cash{
 <div id="printArea" aria-hidden="true"></div>
 <div class="toast" id="toast" role="status"></div>
 
+<div id="lockScr" style="display:none;position:fixed;inset:0;z-index:99999;background:#14110c;color:#f4ecda;align-items:center;justify-content:center;padding:24px">
+<form id="lockForm" autocomplete="on" style="width:100%;max-width:320px;display:flex;flex-direction:column;gap:12px">
+<h2 id="lockTitle" style="margin:0 0 4px;text-align:center">登入</h2>
+<input type="text" id="lockUser" name="username" autocomplete="username" value="shop" autocapitalize="none" autocorrect="off" style="font-size:18px;padding:12px;border-radius:10px;border:1px solid #6b5a38;background:#1f1a12;color:#f4ecda">
+<input type="password" id="lockPw" name="password" autocomplete="current-password" placeholder="密碼" style="font-size:18px;padding:12px;border-radius:10px;border:1px solid #6b5a38;background:#1f1a12;color:#f4ecda">
+<input type="password" id="lockPw2" name="password2" autocomplete="new-password" placeholder="再輸入一次密碼" style="display:none;font-size:18px;padding:12px;border-radius:10px;border:1px solid #6b5a38;background:#1f1a12;color:#f4ecda">
+<div id="lockMsg" style="min-height:20px;color:#ff9b8a;font-size:14px;text-align:center"></div>
+<button type="submit" id="lockOk" style="font-size:18px;font-weight:800;padding:12px;border-radius:10px;border:0;background:#d8b66b;color:#1b150b">登入</button>
+<button type="button" id="lockSkip" style="display:none;font-size:15px;padding:8px;background:none;border:0;color:#b9a981;text-decoration:underline">先不設密碼</button>
+<button type="button" id="lockCancel" style="display:none;font-size:15px;padding:8px;background:none;border:0;color:#b9a981;text-decoration:underline">取消</button>
+</form></div>
+<script>
+(function(){
+  var K="pos2_pwh",S="pos2_pwskip",U="pos2_unlocked",$=function(i){return document.getElementById(i)};
+  var scr=$("lockScr"),f=$("lockForm"),pw=$("lockPw"),pw2=$("lockPw2"),msg=$("lockMsg"),mode="login";
+  function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null}
+  function unlocked(v){try{if(v)sessionStorage.setItem(U,"1");return sessionStorage.getItem(U)==="1"}catch(e){return false}}
+  function hash(s){
+    if(window.crypto&&crypto.subtle&&window.TextEncoder){return crypto.subtle.digest("SHA-256",new TextEncoder().encode("pos2|"+s)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return("0"+x.toString(16)).slice(-2)}).join("")})}
+    var h=5381,i;for(i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return Promise.resolve("d"+h);
+  }
+  function show(m){
+    mode=m;msg.textContent="";pw.value="";pw2.value="";scr.style.display="flex";
+    var setup=m==="setup",first=!ls(K);
+    $("lockTitle").textContent=setup?"設定登入密碼":"登入";
+    $("lockOk").textContent=setup?"儲存密碼":"登入";
+    pw2.style.display=setup?"block":"none";
+    pw.setAttribute("autocomplete",setup?"new-password":"current-password");
+    $("lockSkip").style.display=(setup&&first)?"block":"none";
+    $("lockCancel").style.display=(setup&&!first)?"block":"none";
+  }
+  function hide(){scr.style.display="none"}
+  f.addEventListener("submit",function(e){
+    e.preventDefault();
+    if(mode==="login"){
+      hash(pw.value).then(function(h){if(h===ls(K)){unlocked(true);hide()}else{msg.textContent="密碼不對";pw.value=""}});
+    }else{
+      if(pw.value.length<4){msg.textContent="密碼至少 4 個字";return}
+      if(pw.value!==pw2.value){msg.textContent="兩次輸入不一樣";return}
+      hash(pw.value).then(function(h){ls(K,h);ls(S,null);unlocked(true);hide()});
+    }
+  });
+  $("lockSkip").addEventListener("click",function(){ls(S,"1");hide()});
+  $("lockCancel").addEventListener("click",hide);
+  var b=$("pwSet");if(b)b.addEventListener("click",function(){show("setup")});
+  if(ls(K)){if(!unlocked())show("login")}
+  else if(ls(S)!=="1")show("setup");
+})();
+</script>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -1047,7 +1096,7 @@ $("txs").addEventListener("click",e=>{
 $("ilist").addEventListener("click",e=>{
   const b=e.target.closest("button[data-i]");if(!b)return;
   const i=byId(b.dataset.i);if(!i)return;
-  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id]}
+  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id];smFresh();sm.ot=Date.now();smSave()}
   else if(b.dataset.a==="price"){const v=parseInt(prompt("「"+i.name+"」新價格（元）",i.price));if(isNaN(v)||v<0||v>99999)return toast("價格不正確");i.price=v}
   else if(confirm("確定刪除「"+i.name+"」嗎？（過去的交易紀錄不受影響）")){items=items.filter(x=>x.id!=i.id);delete cart[i.id]}
   save();renderItems();renderMenu();renderCart();publishStock();
@@ -1094,7 +1143,7 @@ $("wipe").addEventListener("click",()=>{
 const ORDER_TOPIC="salt-chicken-jn7ovfnl4u4als62";
 /* 夫妻雙手機 POS 狀態同步：只傳訂單代碼、日期與狀態，不傳客人姓名/電話/品項 */
 const POS_SYNC_TOPIC="salt-pos-sync-7f3c9a2d6e8b4f1a";
-let posSyncSeen=load("pos2_sync_seen",[]),posSyncActions=load("pos2_sync_actions",[]),posSyncOutbox=load("pos2_sync_outbox",[]),posSyncBusy=false,posSyncLast=0;
+let posSyncSeen=load("pos2_sync_seen",[]),posSyncActions=load("pos2_sync_actions",[]),posSyncOutbox=load("pos2_sync_outbox",[]),posSyncBusy=false,posSyncLast=0,posSyncOkAt=0,posSyncFail=0;
 let orders=load("pos2_orders",[]),seen=load("pos2_seen",[]),curOrder=null,es=null,online=false,polling=false,pollBusy=false;
 orders.forEach(o=>(o.items||[]).forEach(i=>{if(REN[i.n])i.n=REN[i.n]}));
 function orderDay(o){return ymd(Number(o.t0||o.t)||Date.now())}
@@ -1104,8 +1153,12 @@ function flushPosSyncOutbox(){
   posSyncOutbox.slice().forEach(a=>{if(posSyncSending.has(a.id))return;posSyncSending.add(a.id);fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:POS_SYNC_TOPIC,title:"POS_SYNC",message:JSON.stringify(a),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);posSyncOutbox=posSyncOutbox.filter(x=>x.id!==a.id);savePosSync()}).catch(()=>{}).finally(()=>posSyncSending.delete(a.id))});
 }
 function applyPosSync(a,remember=true){
-  if(!a||!a.code||!a.day||!['done','delete'].includes(a.action))return false;
+  if(!a||!a.code||!a.day||!['done','delete','clearold'].includes(a.action))return false;
   if(remember){posSyncActions.push(a);posSyncActions=posSyncActions.slice(-300);savePosSync()}
+  if(a.action==="clearold"){
+    orders.filter(x=>x.status==="pending"&&orderDay(x)<a.day).forEach(x=>{freeOnce(x.code);if(curOrder===x.k){curOrder=null;renderBanner()}});
+    orders=orders.filter(x=>!(x.status==="pending"&&orderDay(x)<a.day));saveO();renderOrders();return true;
+  }
   const o=orders.find(x=>x.code===a.code&&orderDay(x)===a.day);
   if(a.action==="done"){
     if(o&&o.status==="pending"){o.status="done";freeOnce(o.code);if(curOrder===o.k){curOrder=null;renderBanner()}}
@@ -1126,7 +1179,7 @@ function handlePosSyncMessage(m){
   if(!a||!a.id)return true;
   if(posSyncSeen.includes(a.id))return true;
   posSyncSeen.push(a.id);posSyncSeen=posSyncSeen.slice(-400);
-  if(a.at)posSyncLast=Math.max(posSyncLast,Number(a.at)||0);
+  {const tt=(Number(m.time)||0)*1000||Number(a.at)||0;posSyncLast=Math.max(posSyncLast,tt)}
   applyPosSync(a,true);savePosSync();return true;
 }
 async function pollPosSync(){
@@ -1136,9 +1189,9 @@ async function pollPosSync(){
     const since=posSyncLast?String(Math.max(0,Math.floor(posSyncLast/1000)-30)):"12h";
     const r=await fetch("https://ntfy.sh/"+POS_SYNC_TOPIC+"/json?poll=1&since="+encodeURIComponent(since),{cache:"no-store"});
     if(!r.ok)throw new Error("HTTP "+r.status);
-    const body=await r.text();
+    const body=await r.text();posSyncOkAt=Date.now();posSyncFail=0;
     body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handlePosSyncMessage(JSON.parse(line))}catch(e){}});
-  }catch(e){}finally{posSyncBusy=false}
+  }catch(e){posSyncFail++}finally{posSyncBusy=false}
 }
 let posSyncES=null,posSyncSending=new Set();
 function connectPosSync(){
@@ -1213,7 +1266,7 @@ function renderOrders(){
   $("obadge").textContent=l.length;$("obadge").hidden=!l.length;
   renderSlotMgr();
   document.title=(l.length?"("+l.length+") ":"")+"鹽酥雞收銀記帳";
-  $("ostat").textContent=(online?"🟢 即時連線＋每 25 秒補查漏單":"🟠 即時連線中斷；會持續嘗試補查漏單（需要網路）")+(lastPoll?"　上次檢查 "+hm(lastPoll):"")+(pollFail>=2?"　⚠️ 網路異常":"")+(alarmOn&&!(alarmAudio&&alarmAudio.state==="running")?"　🔇 請點一下畫面以啟用提示音":"");
+  $("ostat").textContent=(online?"🟢 即時連線＋每 25 秒補查漏單":"🟠 即時連線中斷；會持續嘗試補查漏單（需要網路）")+(lastPoll?"　上次檢查 "+hm(lastPoll):"")+(pollFail>=2?"　⚠️ 網路異常":"")+"　兩機同步："+(posSyncOkAt?hm(posSyncOkAt)+(posSyncFail>=2?" ⚠️ 失敗":" ✓"):"尚未成功")+"　版本 1205c"+(alarmOn&&!(alarmAudio&&alarmAudio.state==="running")?"　🔇 請點一下畫面以啟用提示音":"");
   renderBanner2();
   const dup={};l.forEach(o=>{dup[o.pickup]=(dup[o.pickup]||0)+1});
   $("olist").innerHTML=l.length?l.map(o=>`<div class="ocard"><div class="lr"><b>${esc(o.code)}・${esc(o.name)}</b><b>取餐 ${esc(o.pickup)}</b></div>${dup[o.pickup]>1?'<div class="s"><b style="color:var(--over)">⚠️ 這個時段有 '+dup[o.pickup]+" 張單（一鍋約 5 分鐘）</b></div>":""}<div class="ts">🕒 下單 ${fmtT(o.t0||o.t)}${o.ver>1?"　✏️ 最後修改 "+hm(o.t):""}</div>${etaLine(o)}${sm.r&&sm.r[o.code]===o.pickup?'<div class="s"><b>🔓 這張單的時段已開放給其他客人</b></div>':""}${o.ver>1?'<div class="s">✏️ 已修改（第 '+o.ver+' 版）</div>':""}<div class="s"><div class="order-items">${o.items.map(i=>'<div class="order-item">'+esc(i.n)+' × '+i.q+'</div>').join("")}</div></div>${o.spice?'<div class="s">🌶️ 辣度：'+esc(o.spice)+"</div>":""}${payLine(o)}${o.note?'<div class="s">備註：'+esc(o.note)+"</div>":""}<div class="lr"><b class="tot">NT$ ${o.total}</b><span class="ops"><button class="mini" type="button" data-o="print" data-k="${esc(o.k)}">🖨️ 列印</button><button class="mini" type="button" data-o="load" data-k="${esc(o.k)}">載入收銀</button><button class="mini" type="button" data-o="del" data-k="${esc(o.k)}">刪除</button></span></div></div>`).join(""):'<div class="empty">目前沒有待處理的線上訂單</div>';
@@ -1286,6 +1339,7 @@ setInterval(pollMissed,25000);
 let sortMode="placed";
 try{sortMode=localStorage.getItem("pos2_sort")==="pickup"?"pickup":"placed"}catch(e){}
 function paintSort(){$("sortBtn").textContent=sortMode==="pickup"?"↕ 排序：取餐時間（早→晚）":"↕ 排序：下單時間（新→舊）"}
+$("oldClr").addEventListener("click",()=>{const td=ymd(Date.now());const old=orders.filter(o=>o.status==="pending"&&orderDay(o)!==td);if(!old.length)return toast("沒有昨天以前的待處理訂單");if(!confirm("要清除 "+old.length+" 筆昨天以前還沒處理的訂單嗎？（所有手機都會一起清掉）"))return;publishPosSync("clearold",{code:"*",t0:Date.now()});toast("已清除 "+old.length+" 筆舊單")});
 $("sortBtn").addEventListener("click",()=>{sortMode=sortMode==="pickup"?"placed":"pickup";try{localStorage.setItem("pos2_sort",sortMode)}catch(e){}paintSort();renderOrders()});
 function etaLine(o){
   if(!o.pickup||ymd(o.t0||o.t)!==ymd(Date.now()))return "";
@@ -1306,7 +1360,7 @@ function smFresh(){
   /* 跨日只重置每日訂單釋放紀錄；手動封鎖時段與暫停狀態永久保留，直到店家手動解除 */
   if(sm.d!==t){sm.d=t;sm.r={};sm.del=[];smSave()}
   if(!Array.isArray(sm.s))sm.s=[];
-  if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
+  if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;if(typeof sm.st!=="number")sm.st=0;if(!sm.st&&sm.s.length){sm.st=Date.now();smSave()}if(typeof sm.ot!=="number")sm.ot=0;if(!sm.ot&&items.some(i=>i.out)){sm.ot=Date.now();smSave()}
   if(sm.noticeMode!=="busy"&&sm.noticeMode!=="holiday")sm.noticeMode="holiday";
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
@@ -1385,7 +1439,7 @@ $("slotmgr").addEventListener("click",e=>{
     return;
   }
   smFresh();
-  sm.s=sm.s.includes(v)?sm.s.filter(x=>x!==v):sm.s.concat(v);
+  sm.s=sm.s.includes(v)?sm.s.filter(x=>x!==v):sm.s.concat(v);sm.st=Date.now();
   smSave();renderSlotMgr();publishStock();
 });
 $("orphanBtn").addEventListener("click",()=>{
@@ -1482,17 +1536,19 @@ function publishStock(force){
   const fail=()=>{lastStockSig="";stockFails++;if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),8000*stockFails)}if(stockFails===2)toast("⚠️ 客人端同步失敗，正在重試，請確認網路")};
   try{
     fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({topic:STOCK_TOPIC,title:"品項狀態",message:JSON.stringify({out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);stockFails=0}).catch(fail);
+      body:JSON.stringify({topic:STOCK_TOPIC,title:"品項狀態",message:JSON.stringify({out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,st:sm.st||0,ot:sm.ot||0,date:today,g:gl,m:m,t:Date.now()}),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);stockFails=0}).catch(fail);
   }catch(e){fail()}
 }
 /* 多裝置同步：公告狀態以「最後一次手動操作時間 pt」最新的為準，舊裝置不會再蓋掉新的狀態 */
 function pollPauseSync(){
   if(!STOCK_TOPIC||typeof fetch==="undefined")return;
   fetch("https://ntfy.sh/"+STOCK_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>r.text()).then(t=>{
-    let best=null;
-    t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
+    let best=null,bestB=null,bestO=null;
+    t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d;if(typeof d.st==="number"&&d.st>0&&(!bestB||d.st>=bestB.st))bestB=d;if(typeof d.ot==="number"&&d.ot>0&&(!bestO||d.ot>=bestO.ot))bestO=d}catch(e){}});
     smFresh();
     if(best&&best.pt>(sm.pt||0)){sm.p=!!best.paused;sm.noticeMode=best.noticeMode==="busy"?"busy":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();toast("已同步其他裝置的公告狀態")}
+    if(bestB&&bestB.st>(sm.st||0)){sm.s=Array.isArray(bestB.blocked)?bestB.blocked.slice():[];sm.st=bestB.st;smSave();renderSlotMgr();toast("已同步其他裝置的封鎖時段")}
+    if(bestO&&bestO.ot>(sm.ot||0)){const on=Array.isArray(bestO.out)?bestO.out:[];items.forEach(i=>{i.out=on.indexOf(i.name)>=0;if(i.out)delete cart[i.id]});sm.ot=bestO.ot;save();smSave();renderItems();renderMenu();renderCart();toast("已同步其他裝置的售完品項")}
   }).catch(()=>{});
 }
 
