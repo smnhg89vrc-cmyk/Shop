@@ -1912,6 +1912,7 @@ function cancelOrder() {
 document.getElementById("sendBtn").addEventListener("click", sendOrder);
 document.getElementById("cancelBtn").addEventListener("click", cancelOrder);
 
+var PREP_SLOTS = ["18:00", "18:05"];   /* 固定備料中，不對外開放 */
 var SLOT_MIN = 5, SLOT_CAP = 1, LEAD_MIN = 10;   /* 一鍋約 5 分鐘，每個時段只收 1 張單 */
 var booked = {}, tpHour = null, sentSlot = "", paused = false;
 function hhmm(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
@@ -1923,6 +1924,7 @@ function slotList() {
   return out;
 }
 function slotTaken(v) {
+  if (PREP_SLOTS.indexOf(v) >= 0) return true;
   return (booked[v] || 0) >= SLOT_CAP;
 }
 function renderTimePick() {
@@ -1943,8 +1945,8 @@ function renderTimePick() {
     return '<button type="button" class="tp-h' + (h === tpHour ? " on" : "") + '" data-h="' + h + '">' + h + " 點<small>" + (f ? "可選 " + f : "已滿") + "</small></button>";
   }).join("");
   var chips = slots.filter(function (m) { return Math.floor(m / 60) === tpHour; }).map(function (m) {
-    var v = hhmm(m), t = slotTaken(v), pr = blockedSlots.indexOf(v) >= 0;      /* 店家封鎖的時段顯示「備料中」 */
-    return '<button type="button" class="tp-slot' + (v === cur ? " sel" : "") + (t ? " taken" : "") + (pr ? " prep" : "") + '" data-v="' + v + '"' + (t ? ' disabled aria-label="' + v + (pr ? ' 備料中"' : ' 已被預約"') : "") + ">" + v + (pr ? "<small>備料中</small>" : "") + "</button>";
+    var v = hhmm(m), t = slotTaken(v), pp = PREP_SLOTS.indexOf(v) >= 0, pr = pp || blockedSlots.indexOf(v) >= 0, lb = pp ? "備料中" : "已封鎖";      /* 固定備料中；店家手動封鎖的顯示「已封鎖」 */
+    return '<button type="button" class="tp-slot' + (v === cur ? " sel" : "") + (t ? " taken" : "") + (pr ? " prep" : "") + '" data-v="' + v + '"' + (t ? ' disabled aria-label="' + v + (pr ? ' ' + lb + '"' : ' 已被預約"') : "") + ">" + v + (pr ? "<small>" + lb + "</small>" : "") + "</button>";
   }).join("");
   box.innerHTML = '<div class="tp-hours">' + hb + '</div><div class="tp-grid">' + chips + "</div>";
 }
