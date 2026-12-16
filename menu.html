@@ -252,6 +252,8 @@ html{background:#164B43}
 .sn-go{display:block;width:100%;min-height:54px;margin:18px 0 0;padding:0 16px;border:0;border-radius:999px;background:var(--gold);color:#211A16;font:inherit;font-size:19px;font-weight:900;letter-spacing:.08em;cursor:pointer;-webkit-tap-highlight-color:transparent}
 .sn-card[data-mode="holiday"] .sn-title{color:var(--ink)}
 .sn-card[data-mode="holiday"] .sn-msg{font-size:19px}
+.sn-card[data-mode="busy"] .sn-title{color:var(--accent)}
+.sn-card[data-mode="busy"] .sn-msg{font-size:19px}
 .sn-x:focus-visible,.sn-go:focus-visible,.sn-contact:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 @keyframes snIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:390px){.sn{padding:16px}.sn-title{font-size:30px}.sn-msg{font-size:18px}}
@@ -843,17 +845,26 @@ function startRotate(list, tag) {
 function closeShopNotice() { $sn("shopNotice").hidden = true; }
 function applyShopNotice(d) {
   shopNoticeReady = true;
-  var holiday = !!(d && d.paused && d.noticeMode !== "busy");      /* 忙碌中 = 照常營業 */
-  var next = holiday ? "holiday" : "open";
+  var holiday = !!(d && d.paused && d.noticeMode !== "busy");
+  var busy = !!(d && d.paused && d.noticeMode === "busy");
+  var next = holiday ? "holiday" : (busy ? "busy" : "open");
   if (next === shopState) return;
   shopState = next;
   $sn("snCard").setAttribute("data-mode", next);
   if (holiday) {
     $sn("snTitle").textContent = "今日公休";
     $sn("snHours").hidden = true; $sn("snSub").hidden = false;
+    $sn("snSub").textContent = "今日暫停營業，感謝您的支持與體諒！期待下次再為您準備熱騰騰的美味。";
     $sn("snContact").hidden = !/^https:\/\//i.test(FB_URL);
     $sn("snGo").textContent = "我知道了";
-    startRotate(HOLIDAY_MSGS, "📢 店家公告");                      /* 公休也輪播 20 則公告 */
+    startRotate(HOLIDAY_MSGS, "📢 店家公告");
+  } else if (busy) {
+    $sn("snTitle").textContent = "目前忙碌中";
+    $sn("snHours").hidden = true; $sn("snSub").hidden = false;
+    $sn("snSub").textContent = "目前現場較忙，暫停線上接單。感謝您的耐心等候與支持！";
+    $sn("snContact").hidden = true;
+    $sn("snGo").textContent = "我知道了";
+    startRotate(OPEN_MSGS, "⏳ 現場忙碌公告");
   } else {
     $sn("snTitle").textContent = "今日有營業";
     $sn("snHours").textContent = "🕕 營業時間 " + openHours();
@@ -861,7 +872,7 @@ function applyShopNotice(d) {
     $sn("snGo").textContent = "開始算看看";
     startRotate(OPEN_MSGS, "📢 今日營業公告");
   }
-  $sn("shopNotice").hidden = false;                                /* 一開網頁就跳出公告 */
+  $sn("shopNotice").hidden = false;
   try { $sn("snGo").focus({ preventScroll: true }); } catch (e) {}
 }
 (function () {
