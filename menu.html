@@ -888,23 +888,23 @@ function pollStock() {
   fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
-      var last = null, best = null;
+      var last = null, bestNotice = null;
       t.split("\n").forEach(function (l) {
         try {
           var m = JSON.parse(l);
           if (m.event === "message") {
             last = m;
-            try {                                   /* 公告狀態以「最後一次手動操作時間 pt」最新的那則為準 */
+            try {                                   /* 公告狀態獨立依最後一次手動操作時間 pt 判斷 */
               var bd = JSON.parse(m.message), bp = (bd && typeof bd.pt === "number") ? bd.pt : 0;
-              if (!best || bp >= best.pt) best = { pt: bp, paused: !!(bd && bd.paused), noticeMode: bd && bd.noticeMode };
+              if (!bestNotice || bp >= bestNotice.pt) bestNotice = { pt: bp, data: bd };
             } catch (e2) {}
           }
         } catch (e) {}
       });
       if (!last) { applyShopNotice(null); return; }
       var d = JSON.parse(last.message);
-      if (best) { d.paused = best.paused; d.noticeMode = best.noticeMode; }
-      try { applyShopNotice(d); } catch (e3) {}
+      /* 公告只採用 pt 最新的完整狀態；品項／售完資料仍採用最後收到的訊息。 */
+      try { applyShopNotice(bestNotice ? bestNotice.data : d); } catch (e3) {}
       /* 新版收銀頁送的是 g + m；舊版才使用 prices */
       if (d && Array.isArray(d.m) && Array.isArray(d.g)) {
         applyMenu(d);

@@ -1513,7 +1513,7 @@ renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync(
 setInterval(checkDailyRollover,30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkDailyRollover()});
 window.addEventListener("pageshow",checkDailyRollover);
-paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+paintCtl();paintSort();paintPrintCtl();renderSlotMgr();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
 </script>
 </body>
 </html>
