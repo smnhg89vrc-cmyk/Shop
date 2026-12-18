@@ -881,12 +881,26 @@ function applyShopNotice(d) {
   $sn("snGo").addEventListener("click", closeShopNotice);
   $sn("shopNotice").addEventListener("click", function (e) { if (e.target === $sn("shopNotice")) closeShopNotice(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeShopNotice(); });
-  setTimeout(function () { if (!shopNoticeReady) applyShopNotice(null); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
+  setTimeout(function () { if (!shopNoticeReady) noticeFallback(); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
 })();
+/* 公告快取：連不上同步伺服器（網路慢、被限流）時，先沿用上次收到的公告，不會誤顯示「今日有營業」 */
+var NOTICE_CACHE_KEY = "salt_notice_cache_v1";
+function saveNoticeCache(d) {
+  try { localStorage.setItem(NOTICE_CACHE_KEY, JSON.stringify({ at: Date.now(), paused: !!d.paused, noticeMode: d.noticeMode === "busy" ? "busy" : "holiday" })); } catch (e) {}
+}
+function loadNoticeCache() {
+  try { var c = JSON.parse(localStorage.getItem(NOTICE_CACHE_KEY)); if (c && typeof c.at === "number" && Date.now() - c.at < 6 * 3600 * 1000) return c; } catch (e) {}
+  return null;
+}
+function noticeFallback() {
+  var c = loadNoticeCache();
+  if (c) applyShopNotice(c);
+  else if (!shopNoticeReady) applyShopNotice(null);      /* 從沒收到過公告：先當作有營業 */
+}
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return;
   fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
-    .then(function (r) { return r.text(); })
+    .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.text(); })
     .then(function (t) {
       var last = null, best = null;
       t.split("\n").forEach(function (l) {
@@ -901,9 +915,10 @@ function pollStock() {
           }
         } catch (e) {}
       });
-      if (!last) { applyShopNotice(null); return; }
+      if (!last) { noticeFallback(); return; }
       var d = JSON.parse(last.message);
       if (best) { d.paused = best.paused; d.noticeMode = best.noticeMode; }
+      saveNoticeCache(d);
       try { applyShopNotice(d); } catch (e3) {}
       /* 新版收銀頁送的是 g + m；舊版才使用 prices */
       if (d && Array.isArray(d.m) && Array.isArray(d.g)) {
@@ -914,7 +929,7 @@ function pollStock() {
       }
       if (d && Array.isArray(d.out)) applyStock(d.out);
     })
-    .catch(function () { if (!shopNoticeReady) applyShopNotice(null); });
+    .catch(function () { noticeFallback(); });
 }
 /* ===== 價格同步（店家收銀頁改價 → 這裡會自動更新） ===== */
 var PRICE_KEY = "salt_prices_v1";
@@ -933,7 +948,7 @@ function applyPrices(map) {
 }
 try { applyPrices(JSON.parse(localStorage.getItem(PRICE_KEY))); } catch (e) {}
 pollStock();
-setInterval(pollStock, 45000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) pollStock();
 });
@@ -987,9 +1002,6 @@ document.getElementById("payPanel").addEventListener("click", function (e) {
 });
 var _updateBase = update;
 update = function () { _updateBase(); renderPay(); };
-pollStock();
-setInterval(pollStock, 45000);
-document.addEventListener("visibilitychange", function () { if (!document.hidden) pollStock(); });
 
 update();
 </script>

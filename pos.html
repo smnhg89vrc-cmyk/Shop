@@ -707,6 +707,7 @@ input[type=date],#cash{
         <button class="mini" id="pauseBtn" type="button">▶ 恢復線上接單</button>
         <button class="mini" id="orphanBtn" type="button">🧹 開放沒有訂單的時段</button>
       </div><p class="note" id="noticeModeStatus">選擇公休或忙碌後，客人端菜單會同步顯示；恢復線上接單即可關閉公告。</p>
+      <p class="note" id="syncStatus" style="margin-bottom:6px"></p>
       <div id="slotmgr"></div>
       <p class="note">點「空」的時段＝封鎖（現場客人多、休息時用），再點一次解除。點有 📦 的時段＝開放給其他客人預約（訂單會保留，例如客人不來了）。</p>
       <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版</p></div></section>
@@ -1092,6 +1093,10 @@ $("wipe").addEventListener("click",()=>{
 
 /* ---------- 線上訂單（客人頁送出 → ntfy → 這裡） ---------- */
 const ORDER_TOPIC="salt-chicken-jn7ovfnl4u4als62";
+/* ntfy.sh 會限制每個 IP 的請求次數（用完就回 429）。收到 429 時，所有「補查」先暫停一陣子，讓額度回來，公告才送得出去 */
+let ntfyBackoffUntil=0;
+function noteRL(r){try{if(r&&r.status===429){const ra=Number(r.headers&&r.headers.get("Retry-After"))||0;ntfyBackoffUntil=Math.max(ntfyBackoffUntil,Date.now()+Math.max(ra*1000,60000))}}catch(e){}}
+function rlWait(){return Date.now()<ntfyBackoffUntil}
 /* 夫妻雙手機 POS 狀態同步：只傳訂單代碼、日期與狀態，不傳客人姓名/電話/品項 */
 const POS_SYNC_TOPIC="salt-pos-sync-7f3c9a2d6e8b4f1a";
 let posSyncSeen=load("pos2_sync_seen",[]),posSyncActions=load("pos2_sync_actions",[]),posSyncOutbox=load("pos2_sync_outbox",[]),posSyncBusy=false,posSyncLast=0,posSyncOkAt=0,posSyncFail=0;
@@ -1134,12 +1139,12 @@ function handlePosSyncMessage(m){
   applyPosSync(a,true);savePosSync();return true;
 }
 async function pollPosSync(){
-  if(!POS_SYNC_TOPIC||posSyncBusy||typeof fetch==="undefined")return;
+  if(!POS_SYNC_TOPIC||posSyncBusy||typeof fetch==="undefined"||rlWait())return;
   posSyncBusy=true;flushPosSyncOutbox();
   try{
     const since=posSyncLast?String(Math.max(0,Math.floor(posSyncLast/1000)-30)):"12h";
     const r=await fetch("https://ntfy.sh/"+POS_SYNC_TOPIC+"/json?poll=1&since="+encodeURIComponent(since),{cache:"no-store"});
-    if(!r.ok)throw new Error("HTTP "+r.status);
+    noteRL(r);if(!r.ok)throw new Error("HTTP "+r.status);
     const body=await r.text();posSyncOkAt=Date.now();posSyncFail=0;
     body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handlePosSyncMessage(JSON.parse(line))}catch(e){}});
   }catch(e){posSyncFail++}finally{posSyncBusy=false}
@@ -1217,7 +1222,7 @@ function renderOrders(){
   $("obadge").textContent=l.length;$("obadge").hidden=!l.length;
   renderSlotMgr();
   document.title=(l.length?"("+l.length+") ":"")+"鹽酥雞收銀記帳";
-  $("ostat").textContent=(online?"🟢 即時連線＋每 25 秒補查漏單":"🟠 即時連線中斷；會持續嘗試補查漏單（需要網路）")+(lastPoll?"　上次檢查 "+hm(lastPoll):"")+(pollFail>=2?"　⚠️ 網路異常":"")+"　兩機同步："+(posSyncOkAt?hm(posSyncOkAt)+(posSyncFail>=2?" ⚠️ 失敗":" ✓"):"尚未成功")+"　版本 1205e"+(alarmOn&&!(alarmAudio&&alarmAudio.state==="running")?"　🔇 請點一下畫面以啟用提示音":"");
+  $("ostat").textContent=(online?"🟢 即時連線＋定時補查漏單":"🟠 即時連線中斷；會持續嘗試補查漏單（需要網路）")+(lastPoll?"　上次檢查 "+hm(lastPoll):"")+(pollFail>=2?"　⚠️ 網路異常":"")+"　兩機同步："+(posSyncOkAt?hm(posSyncOkAt)+(posSyncFail>=2?" ⚠️ 失敗":" ✓"):"尚未成功")+"　版本 1218a"+(alarmOn&&!(alarmAudio&&alarmAudio.state==="running")?"　🔇 請點一下畫面以啟用提示音":"");
   renderBanner2();
   const dup={};l.forEach(o=>{dup[o.pickup]=(dup[o.pickup]||0)+1});
   $("olist").innerHTML=l.length?l.map(o=>`<div class="ocard"><div class="lr"><b>${esc(o.code)}・${esc(o.name)}</b><b>取餐 ${esc(o.pickup)}</b></div>${dup[o.pickup]>1?'<div class="s"><b style="color:var(--over)">⚠️ 這個時段有 '+dup[o.pickup]+" 張單（一鍋約 5 分鐘）</b></div>":""}<div class="ts">🕒 下單 ${fmtT(o.t0||o.t)}${o.ver>1?"　✏️ 最後修改 "+hm(o.t):""}</div>${etaLine(o)}${sm.r&&sm.r[o.code]===o.pickup?'<div class="s"><b>🔓 這張單的時段已開放給其他客人</b></div>':""}${o.ver>1?'<div class="s">✏️ 已修改（第 '+o.ver+' 版）</div>':""}<div class="s"><div class="order-items">${o.items.map(i=>'<div class="order-item">'+esc(i.n)+' × '+i.q+'</div>').join("")}</div></div>${o.spice?'<div class="s">🌶️ 辣度：'+esc(o.spice)+"</div>":""}${payLine(o)}${o.note?'<div class="s">備註：'+esc(o.note)+"</div>":""}<div class="lr"><b class="tot">NT$ ${o.total}</b><span class="ops"><button class="mini" type="button" data-o="print" data-k="${esc(o.k)}">🖨️ 列印</button><button class="mini" type="button" data-o="load" data-k="${esc(o.k)}">載入收銀</button><button class="mini" type="button" data-o="del" data-k="${esc(o.k)}">刪除</button></span></div></div>`).join(""):'<div class="empty">目前沒有待處理的線上訂單</div>';
@@ -1245,14 +1250,14 @@ function markDone(){
 function getCursor(){try{return Number(localStorage.getItem("pos2_last")||0)||0}catch(e){return 0}}
 function sinceForCatchup(){const t=getCursor();return t?String(Math.max(0,t-15)):"2h"}
 async function pollMissed(){
-  if(!ORDER_TOPIC||pollBusy||typeof fetch==="undefined")return;
+  if(!ORDER_TOPIC||pollBusy||typeof fetch==="undefined"||rlWait())return;
   pollBusy=true;polling=true;
   let ctl=null,timer=null;
   try{
     if(window.AbortController){ctl=new AbortController();timer=setTimeout(()=>ctl.abort(),12000)}
     const url="https://ntfy.sh/"+ORDER_TOPIC+"/json?poll=1&since="+encodeURIComponent(sinceForCatchup());
     const r=await fetch(url,{cache:"no-store",signal:ctl?ctl.signal:undefined});
-    if(!r.ok)throw new Error("HTTP "+r.status);
+    noteRL(r);if(!r.ok)throw new Error("HTTP "+r.status);
     const body=await r.text();
     body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handleMsg(JSON.parse(line))}catch(e){}});
     pollFail=0;lastPoll=Date.now();saveO();renderOrders();
@@ -1284,7 +1289,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){connect()
 window.addEventListener("online",()=>{connect();pollMissed()});
 window.addEventListener("pageshow",()=>{connect();pollMissed()});
 /* SSE 可能短暫斷線；定時用 ntfy JSON API 補查游標之後的訊息。 */
-setInterval(pollMissed,25000);
+let pollTry=0;setInterval(()=>{if(!online||Date.now()-pollTry>=110000){pollTry=Date.now();pollMissed()}},25000);   /* 即時連線正常：約每 2 分鐘補查一次；連線中斷：每 25 秒補查 */
 
 /* ---------- 排序 / 取餐倒數 / 時段管理 ---------- */
 let sortMode="placed";
@@ -1342,8 +1347,8 @@ function slotCodes(){
   return m;
 }
 function pollSlotTopic(){
-  if(!SLOT_TOPIC||typeof fetch==="undefined")return Promise.resolve();
-  return fetch("https://ntfy.sh/"+SLOT_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>r.text()).then(t=>{
+  if(!SLOT_TOPIC||typeof fetch==="undefined"||rlWait())return Promise.resolve();
+  return fetch("https://ntfy.sh/"+SLOT_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{noteRL(r);if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(t=>{
     const evs=[];
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event==="message"){const d=JSON.parse(m.message);d._t=m.time||0;d._id=m.id||"";evs.push(d)}}catch(e){}});
     evs.sort((x,y)=>x._t-y._t||(x._id<y._id?-1:x._id>y._id?1:0));
@@ -1358,7 +1363,7 @@ function pollSlotTopic(){
     slotMapPOS=map;renderSlotMgr();
   }).catch(()=>{});
 }
-setInterval(pollSlotTopic,30000);
+setInterval(pollSlotTopic,60000);
 function releaseSlot(v,codes){
   smFresh();
   codes.forEach(c=>{sm.r[c]=v;delete slotMapPOS[c];postSlotFree(c);freedSent.add(c)});
@@ -1474,7 +1479,13 @@ function postSlotFree(code){
   try{fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},
     body:JSON.stringify({topic:SLOT_TOPIC,title:"時段",message:JSON.stringify({k:"free",c:code,s:"",d:ymd(Date.now())}),priority:1})}).catch(()=>{})}catch(e){}
 }
-let lastStockSig="",stockFails=0,stockRetryT=null;
+let lastStockSig="",stockFails=0,stockRetryT=null,stockOkAt=0,stockLastErr="";
+function paintSync(){
+  const el=$("syncStatus");if(!el)return;
+  if(stockFails>0){el.textContent="⚠️ 公告尚未送達客人端（"+stockLastErr+"），系統會自動重試，請保持網路連線。";el.style.color="#e8a0a0"}
+  else if(stockOkAt){el.textContent="✓ 客人端已同步　"+hm(stockOkAt);el.style.color=""}
+  else el.textContent="";
+}
 function publishStock(force){
   normalizeXinxinPlacement();
   if(!STOCK_TOPIC||typeof fetch==="undefined")return;
@@ -1486,16 +1497,25 @@ function publishStock(force){
   const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,sm.noticeMode,gl,m]);
   if(!force&&sig===lastStockSig)return;
   lastStockSig=sig;
-  const fail=()=>{lastStockSig="";stockFails++;if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),8000*stockFails)}if(stockFails===2)toast("⚠️ 客人端同步失敗，正在重試，請確認網路")};
+  /* 失敗時：記下原因、顯示在「時段管理」，並用越來越長的間隔一直重試（收到 429 會照伺服器要求的時間等） */
+  const fail=(why,retryAfterSec)=>{
+    lastStockSig="";stockFails++;stockLastErr=why;paintSync();
+    const wait=Math.max((retryAfterSec||0)*1000,Math.min(300000,10000*Math.pow(2,Math.min(stockFails-1,5))));
+    clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),wait);
+    if(stockFails===2)toast("⚠️ 客人端同步失敗，正在重試（"+why+"）");
+  };
   try{
     fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({topic:STOCK_TOPIC,title:"品項狀態",message:JSON.stringify({out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,st:sm.st||0,ot:sm.ot||0,date:today,g:gl,m:m,t:Date.now()}),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);stockFails=0}).catch(fail);
-  }catch(e){fail()}
+      body:JSON.stringify({topic:STOCK_TOPIC,title:"品項狀態",message:JSON.stringify({out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,st:sm.st||0,ot:sm.ot||0,date:today,g:gl,m:m,t:Date.now()}),priority:1})}).then(r=>{
+        if(!r.ok){noteRL(r);const ra=Number(r.headers.get("Retry-After"))||0;fail(r.status===429?"HTTP 429 請求太頻繁":"HTTP "+r.status,ra);return}
+        stockFails=0;stockOkAt=Date.now();stockLastErr="";clearTimeout(stockRetryT);paintSync();
+      }).catch(()=>fail("連不上伺服器"));
+  }catch(e){fail("連不上伺服器")}
 }
 /* 多裝置同步：公告狀態以「最後一次手動操作時間 pt」最新的為準，舊裝置不會再蓋掉新的狀態 */
 function pollPauseSync(){
-  if(!STOCK_TOPIC||typeof fetch==="undefined")return;
-  fetch("https://ntfy.sh/"+STOCK_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>r.text()).then(t=>{
+  if(!STOCK_TOPIC||typeof fetch==="undefined"||rlWait())return;
+  fetch("https://ntfy.sh/"+STOCK_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{noteRL(r);if(!r.ok)throw new Error("HTTP "+r.status);return r.text()}).then(t=>{
     let best=null,bestB=null,bestO=null;
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d;if(typeof d.st==="number"&&d.st>0&&(!bestB||d.st>=bestB.st))bestB=d;if(typeof d.ot==="number"&&d.ot>0&&(!bestO||d.ot>=bestO.ot))bestO=d}catch(e){}});
     smFresh();
@@ -1507,11 +1527,11 @@ function pollPauseSync(){
 
 /* ---------- 開始 ---------- */
 $("qd").value=ymd(Date.now());
-renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,12000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishStock(true);setInterval(()=>publishStock(true),20*60*1000);
+renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,90000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishStock(true);setInterval(()=>publishStock(true),20*60*1000);
 setInterval(checkDailyRollover,30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkDailyRollover()});
 window.addEventListener("pageshow",checkDailyRollover);
-paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,120000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
 </script>
 </body>
 </html>
