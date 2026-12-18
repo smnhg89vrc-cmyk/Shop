@@ -1047,7 +1047,7 @@ $("txs").addEventListener("click",e=>{
 $("ilist").addEventListener("click",e=>{
   const b=e.target.closest("button[data-i]");if(!b)return;
   const i=byId(b.dataset.i);if(!i)return;
-  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id];smFresh();sm.ot=Date.now();smSave()}
+  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id]}
   else if(b.dataset.a==="price"){const v=parseInt(prompt("「"+i.name+"」新價格（元）",i.price));if(isNaN(v)||v<0||v>99999)return toast("價格不正確");i.price=v}
   else if(confirm("確定刪除「"+i.name+"」嗎？（過去的交易紀錄不受影響）")){items=items.filter(x=>x.id!=i.id);delete cart[i.id]}
   save();renderItems();renderMenu();renderCart();publishStock();
@@ -1091,6 +1091,7 @@ $("wipe").addEventListener("click",()=>{
 
 
 /* ---------- 線上訂單（客人頁送出 → ntfy → 這裡） ---------- */
+var RELAY="https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 const ORDER_TOPIC="salt-chicken-jn7ovfnl4u4als62";
 /* 夫妻雙手機 POS 狀態同步：只傳訂單代碼、日期與狀態，不傳客人姓名/電話/品項 */
 const POS_SYNC_TOPIC="salt-pos-sync-7f3c9a2d6e8b4f1a";
@@ -1101,7 +1102,7 @@ function orderDay(o){return ymd(Number(o.t0||o.t)||Date.now())}
 function savePosSync(){try{localStorage.setItem("pos2_sync_seen",JSON.stringify(posSyncSeen.slice(-400)));localStorage.setItem("pos2_sync_actions",JSON.stringify(posSyncActions.slice(-300)));localStorage.setItem("pos2_sync_outbox",JSON.stringify(posSyncOutbox.slice(-100)))}catch(e){}}
 function flushPosSyncOutbox(){
   if(!POS_SYNC_TOPIC||typeof fetch==="undefined"||!posSyncOutbox.length)return;
-  posSyncOutbox.slice().forEach(a=>{if(posSyncSending.has(a.id))return;posSyncSending.add(a.id);fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:POS_SYNC_TOPIC,title:"POS_SYNC",message:JSON.stringify(a),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);posSyncOutbox=posSyncOutbox.filter(x=>x.id!==a.id);savePosSync()}).catch(()=>{}).finally(()=>posSyncSending.delete(a.id))});
+  posSyncOutbox.slice().forEach(a=>{if(posSyncSending.has(a.id))return;posSyncSending.add(a.id);fetch(RELAY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({topic:POS_SYNC_TOPIC,title:"POS_SYNC",message:JSON.stringify(a),priority:1})}).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);posSyncOutbox=posSyncOutbox.filter(x=>x.id!==a.id);savePosSync()}).catch(()=>{}).finally(()=>posSyncSending.delete(a.id))});
 }
 function applyPosSync(a,remember=true){
   if(!a||!a.code||!a.day||!['done','delete'].includes(a.action))return false;
@@ -1306,7 +1307,7 @@ function smFresh(){
   /* 跨日只重置每日訂單釋放紀錄；手動封鎖時段與暫停狀態永久保留，直到店家手動解除 */
   if(sm.d!==t){sm.d=t;sm.r={};sm.del=[];smSave()}
   if(!Array.isArray(sm.s))sm.s=[];
-  if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;if(typeof sm.st!=="number")sm.st=0;if(!sm.st&&sm.s.length){sm.st=Date.now();smSave()}if(typeof sm.ot!=="number")sm.ot=0;if(!sm.ot&&items.some(i=>i.out)){sm.ot=Date.now();smSave()}
+  if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
   if(sm.noticeMode!=="busy"&&sm.noticeMode!=="holiday")sm.noticeMode="holiday";
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
@@ -1385,7 +1386,7 @@ $("slotmgr").addEventListener("click",e=>{
     return;
   }
   smFresh();
-  sm.s=sm.s.includes(v)?sm.s.filter(x=>x!==v):sm.s.concat(v);sm.st=Date.now();
+  sm.s=sm.s.includes(v)?sm.s.filter(x=>x!==v):sm.s.concat(v);
   smSave();renderSlotMgr();publishStock();
 });
 $("orphanBtn").addEventListener("click",()=>{
@@ -1464,7 +1465,7 @@ const STOCK_TOPIC="salt-stock-h8ppt9tbymvyced3";
 const SLOT_TOPIC="salt-slots-g8smme824r9qqvif";
 function postSlotFree(code){
   if(!SLOT_TOPIC||typeof fetch==="undefined"||!code)return;
-  try{fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},
+  try{fetch(RELAY,{method:"POST",headers:{"Content-Type":"text/plain;charset=UTF-8"},
     body:JSON.stringify({topic:SLOT_TOPIC,title:"時段",message:JSON.stringify({k:"free",c:code,s:"",d:ymd(Date.now())}),priority:1})}).catch(()=>{})}catch(e){}
 }
 const NOTICE_TOPIC="salt-notice-549f79bbb6c4c7375913";
@@ -1477,7 +1478,7 @@ function ntfyPost(topic,title,obj,extra){
     for(let n=0;n<4;n++){
       const w=ntfyHold-Date.now();if(w>0)await new Promise(r=>setTimeout(r,Math.min(w,60000)));
       try{
-        const r=await fetch("https://ntfy.sh/",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+        const r=await fetch(RELAY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
         if(r.ok)return{ok:true,status:r.status};
         last=r.status;
         if(r.status===429||r.status>=500){const ra=Number(r.headers.get("Retry-After"))||0;ntfyHold=Date.now()+Math.max(ra*1000,4000*(n+1)*(n+1));continue}
@@ -1511,10 +1512,10 @@ function publishStock(force){
   const out=items.filter(i=>i.out).map(i=>i.name);
   const gl=[],gm={};
   const m=items.map(i=>{if(!(i.group in gm)){gm[i.group]=gl.length;gl.push(i.group)}return[i.name,i.price,gm[i.group]]});
-  const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,sm.noticeMode,sm.st||0,sm.ot||0,gl,m]);
+  const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,sm.noticeMode,gl,m]);
   if(!force&&sig===lastStockSig)return;
   lastStockSig=sig;
-  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,st:sm.st||0,ot:sm.ot||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
+  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
     if(r.ok){stockFails=0;return}
     lastStockSig="";stockFails++;
     if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),10000*stockFails)}
@@ -1529,15 +1530,6 @@ function pollPauseSync(){
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
     smFresh();
     if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
-  }).catch(()=>{});
-  /* 再補查 STOCK 頻道：另一支收銀手機改的「售完品項 / 封鎖時段」，以 st / ot 最新時間為準同步回來 */
-  if(typeof fetch==="undefined")return;
-  fetch("https://ntfy.sh/"+STOCK_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(txt=>{
-    let bestB=null,bestO=null;
-    txt.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d)return;if(typeof d.st==="number"&&d.st>0&&(!bestB||d.st>=bestB.st))bestB=d;if(typeof d.ot==="number"&&d.ot>0&&(!bestO||d.ot>=bestO.ot))bestO=d}catch(e){}});
-    smFresh();
-    if(bestB&&bestB.st>(sm.st||0)){sm.s=Array.isArray(bestB.blocked)?bestB.blocked.slice():[];sm.st=bestB.st;smSave();renderSlotMgr();toast("已同步其他裝置的封鎖時段")}
-    if(bestO&&bestO.ot>(sm.ot||0)){const on=Array.isArray(bestO.out)?bestO.out:[];items.forEach(i=>{i.out=on.indexOf(i.name)>=0;if(i.out)delete cart[i.id]});sm.ot=bestO.ot;save();smSave();renderItems();renderMenu();renderCart();publishStock(true);toast("已同步其他裝置的售完品項")}
   }).catch(()=>{});
 }
 
