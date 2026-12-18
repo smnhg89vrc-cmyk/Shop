@@ -237,6 +237,7 @@ html{background:#164B43}
     <div class="calc-disclaimer">🔔 謹供計算金額・非線上點餐</div>
     <p class="lead">自己點，自己算。選好份數，馬上知道這一餐要花多少。</p>
     <p class="hours">🕕 營業時間 18:00–23:00</p>
+    <div id="noticeBar" hidden style="margin:12px 0 0;padding:10px 14px;border:2px solid var(--gold);border-radius:12px;background:rgba(33,26,22,.28);color:#fff4d6;font-weight:900;text-align:center"></div>
   </div>
 </header>
 
@@ -339,6 +340,33 @@ var MENU = [
 ];
 var MAX_QTY = 20;
 var STOCK_TOPIC = "salt-stock-h8ppt9tbymvyced3";   /* 店家收銀頁會把「售完」品項送到這裡 */
+var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（與收銀頁、點餐頁同一組） */
+var noticeSeen = false, noticePaused = false, noticeMode = "holiday";
+function showNoticeBar() {
+  var bar = document.getElementById("noticeBar");
+  if (!bar) return;
+  if (!noticePaused) { bar.hidden = true; return; }
+  bar.textContent = noticeMode === "busy" ? "目前忙碌，暫停線上接單，現場仍可點餐" : "今日公休，暫不營業";
+  bar.hidden = false;
+}
+function pollNotice() {
+  if (!NOTICE_TOPIC || !window.fetch) return;
+  fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw 0; return r.text(); })
+    .then(function (txt) {
+      var best = null;
+      txt.split("\n").forEach(function (l) {
+        try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
+      });
+      if (!best) return;
+      noticeSeen = true;
+      noticePaused = !!best.p; noticeMode = best.m === "busy" ? "busy" : "holiday";
+      showNoticeBar();
+    })
+    .catch(function () {});
+}
+pollNotice();
+setInterval(pollNotice, 40000);
 var soldOut = {};
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var FB_URL = "https://www.facebook.com/share/1A9nX6ikWY/";
@@ -733,6 +761,7 @@ function pollStock() {
       });
       if (!last) return;
       var d = JSON.parse(last.message);
+      if (!noticeSeen && best) { noticePaused = !!(best.paused); noticeMode = best.noticeMode === "busy" ? "busy" : "holiday"; showNoticeBar(); }
       /* 新版收銀頁送的是 g + m；舊版才使用 prices */
       if (d && Array.isArray(d.m) && Array.isArray(d.g)) {
         applyMenu(d);

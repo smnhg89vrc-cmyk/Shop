@@ -2148,7 +2148,7 @@ function pollStock() {
   return fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
-      var last = null, best = null;
+      var last = null, best = null, bestB = null, bestO = null;
       t.split("\n").forEach(function (l) {
         try {
           var m = JSON.parse(l);
@@ -2157,6 +2157,10 @@ function pollStock() {
             try {                                  /* 公告狀態以最後一次手動操作時間 pt 最新的那則為準 */
               var bd = JSON.parse(m.message), bp = (bd && typeof bd.pt === "number") ? bd.pt : 0;
               if (!best || bp >= best.pt) best = { pt: bp, paused: !!(bd && bd.paused), noticeMode: bd && bd.noticeMode };
+              var bs = (bd && typeof bd.st === "number") ? bd.st : 0;
+              if (bs > 0 && (!bestB || bs >= bestB.st)) bestB = { st: bs, blocked: Array.isArray(bd.blocked) ? bd.blocked : [] };
+              var os = (bd && typeof bd.ot === "number") ? bd.ot : 0;
+              if (os > 0 && (!bestO || os >= bestO.ot)) bestO = { ot: os, out: Array.isArray(bd.out) ? bd.out : [] };
             } catch (e2) {}
           }
         } catch (e) {}
@@ -2164,6 +2168,8 @@ function pollStock() {
       if (!last) return;
       var d = JSON.parse(last.message);
       if (best) { d.paused = best.paused; d.noticeMode = best.noticeMode; }
+      if (bestB) d.blocked = bestB.blocked;
+      if (bestO) d.out = bestO.out;
       if (d && Array.isArray(d.out)) applyStock(d.out);
       applyMenu(d);
       applyBooked(d);
