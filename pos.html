@@ -1495,8 +1495,8 @@ function publishNotice(copies){
   smFresh();
   const n={v:2,p:!!sm.p,m:sm.noticeMode,pt:sm.pt||0,t:Date.now()};
   ntfyPost(NOTICE_TOPIC,"公告狀態",n).then(r=>{
-    if(r.ok){noticeFails=0;return}
-    noticeFails++;clearTimeout(noticeRetryT);
+    if(r.ok){noticeFails=0;if(copies)toast("✅ 公告已送到客人端頻道");return}
+    noticeFails++;clearTimeout(noticeRetryT);if(copies&&noticeFails===1)toast("⚠️ 公告送出失敗（"+(r.status?"回應 "+r.status:"網路不通")+"），自動重試中");
     if(noticeFails<=5)noticeRetryT=setTimeout(()=>publishNotice(false),15000*noticeFails);
     if(noticeFails===3)toast("⚠️ 公告同步失敗（"+(r.status?"伺服器回應 "+r.status:"網路不通")+"），會自動重試");
   });
