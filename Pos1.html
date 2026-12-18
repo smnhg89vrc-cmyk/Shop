@@ -1951,6 +1951,7 @@ function updatePauseNotice() {
     if (copy) copy.textContent = "今天店休，暫不提供現場及線上接單。";
     if (thanks) thanks.innerHTML = "感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。";
   }
+  if (pauseCloseButton) pauseCloseButton.setAttribute("aria-label", currentNoticeMode === "busy" ? "關閉暫停線上接單公告" : "關閉今日公休公告");
   if (notice) notice.hidden = !paused || pauseNoticeDismissed;
 }
 var pauseCloseButton = document.getElementById("pauseNoticeClose");
@@ -2115,8 +2116,9 @@ function applyMenu(d) {
   var groups = [], gi = {}, all = [], priceChanged = false;
   d.m.forEach(function (en) {
     var g = en[0] === "鑫鑫腸" ? "海鮮與加工品" : d.g[en[2]], it = byName[en[0]];
-    if (!it) it = { id: hid(en[0]), name: en[0], unit: "份" };
+    if (!it) it = { id: hid(en[0]), name: en[0], unit: (typeof en[3] === "string" && en[3]) ? en[3] : "份" };
     else if (it.price !== en[1]) priceChanged = true;
+    if (typeof en[3] === "string" && en[3]) it.unit = en[3];
     it.price = en[1];
     if (!(g in gi)) { gi[g] = groups.length; groups.push({ group: g, items: [] }); }
     groups[gi[g]].items.push(it); all.push(it);
