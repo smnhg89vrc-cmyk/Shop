@@ -1321,7 +1321,7 @@ var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","ica
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
 var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 var ORDER_SERVER = RELAY;
-var POS_VERSION = "1220-b";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
+var POS_VERSION = "1220-c";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（和餐點計算機同一條） */
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
@@ -1697,7 +1697,7 @@ function buildOrderText(code, ver) {
 }
 function sendOrder() {
   if (sending || paidClaimed || !ORDER_TOPIC) return;
-  if (isClosedHours()) { setSendMsg("目前已打烊，明天 18:00 再訂", "err"); return; }
+  if (isClosedHours()) { setSendMsg("我們已打烊！15:00開放預訂！", "err"); return; }
   if (paused) { setSendMsg("目前暫停線上接單，請稍後再試，或直接到現場點餐", "err"); return; }
   var t0 = document.getElementById("custTime").value;
   if (!t0) { sendOrderNow(); return; }
@@ -1711,7 +1711,7 @@ function sendOrder() {
 }
 function sendOrderNow() {
   if (sending || paidClaimed || !ORDER_TOPIC) return;
-  if (isClosedHours()) { setSendMsg("目前已打烊，明天 18:00 再訂", "err"); return; }
+  if (isClosedHours()) { setSendMsg("我們已打烊！15:00開放預訂！", "err"); return; }
   var name = document.getElementById("custName").value.trim();
   var time = document.getElementById("custTime").value;
   if (!count()) { setSendMsg("還沒點餐喔", "err"); return; }
@@ -1921,7 +1921,7 @@ function slotTaken(v) {
 function renderTimePick() {
   var box = document.getElementById("timePick"), cur = document.getElementById("custTime").value;
   var slots = slotList();
-  if (isClosedHours()) { box.innerHTML = '<p class="tp-closed">目前已打烊，明天 18:00 再訂</p>'; return; }
+  if (isClosedHours()) { box.innerHTML = '<p class="tp-closed">我們已打烊！15:00開放預訂！</p>'; return; }
   if (paused) { box.innerHTML = '<p class="tp-closed">目前暫停線上接單，請稍後再試，或直接到現場點餐</p>'; return; }
   if (!slots.length) { box.innerHTML = '<p class="tp-closed">今天營業時間已結束，請明天再訂</p>'; return; }
   var hours = [], i;
