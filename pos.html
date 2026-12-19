@@ -1047,7 +1047,7 @@ $("txs").addEventListener("click",e=>{
 $("ilist").addEventListener("click",e=>{
   const b=e.target.closest("button[data-i]");if(!b)return;
   const i=byId(b.dataset.i);if(!i)return;
-  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id];smFresh();sm.ot=Date.now();smSave()}
+  if(b.dataset.a==="out"){i.out=!i.out;if(i.out)delete cart[i.id]}
   else if(b.dataset.a==="price"){const v=parseInt(prompt("「"+i.name+"」新價格（元）",i.price));if(isNaN(v)||v<0||v>99999)return toast("價格不正確");i.price=v}
   else if(confirm("確定刪除「"+i.name+"」嗎？（過去的交易紀錄不受影響）")){items=items.filter(x=>x.id!=i.id);delete cart[i.id]}
   save();renderItems();renderMenu();renderCart();publishStock();
@@ -1281,7 +1281,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){connect()
 window.addEventListener("online",()=>{connect();pollMissed()});
 window.addEventListener("pageshow",()=>{connect();pollMissed()});
 /* SSE 可能短暫斷線；定時用 ntfy JSON API 補查游標之後的訊息。 */
-setInterval(pollMissed,20000);
+setInterval(pollMissed,60000);
 
 /* ---------- 排序 / 取餐倒數 / 時段管理 ---------- */
 let sortMode="placed";
@@ -1308,7 +1308,6 @@ function smFresh(){
   if(sm.d!==t){sm.d=t;sm.r={};sm.del=[];smSave()}
   if(!Array.isArray(sm.s))sm.s=[];
   if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
-  if(typeof sm.st!=="number")sm.st=0;if(typeof sm.ot!=="number")sm.ot=0; /* 封鎖時段／售完的最後操作時間：跨裝置同步用 */
   if(sm.noticeMode!=="busy"&&sm.noticeMode!=="holiday")sm.noticeMode="holiday";
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
@@ -1355,7 +1354,7 @@ function pollSlotTopic(){
     slotMapPOS=map;renderSlotMgr();
   }).catch(()=>{});
 }
-setInterval(pollSlotTopic,30000);
+setInterval(pollSlotTopic,60000);
 function releaseSlot(v,codes){
   smFresh();
   codes.forEach(c=>{sm.r[c]=v;delete slotMapPOS[c];postSlotFree(c);freedSent.add(c)});
@@ -1388,7 +1387,6 @@ $("slotmgr").addEventListener("click",e=>{
   }
   smFresh();
   sm.s=sm.s.includes(v)?sm.s.filter(x=>x!==v):sm.s.concat(v);
-  sm.st=Date.now(); /* 封鎖時段的最後操作時間：跨裝置同步用 */
   smSave();renderSlotMgr();publishStock();
 });
 $("orphanBtn").addEventListener("click",()=>{
@@ -1513,11 +1511,11 @@ function publishStock(force){
   smFresh();
   const out=items.filter(i=>i.out).map(i=>i.name);
   const gl=[],gm={};
-  const m=items.map(i=>{if(!(i.group in gm)){gm[i.group]=gl.length;gl.push(i.group)}return[i.name,i.price,gm[i.group],i.unit||"份"]});
-  const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,sm.noticeMode,gl,m,sm.st||0,sm.ot||0]);
+  const m=items.map(i=>{if(!(i.group in gm)){gm[i.group]=gl.length;gl.push(i.group)}return[i.name,i.price,gm[i.group]]});
+  const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,sm.noticeMode,gl,m]);
   if(!force&&sig===lastStockSig)return;
   lastStockSig=sig;
-  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,st:sm.st||0,ot:sm.ot||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
+  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.noticeMode,pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
     if(r.ok){stockFails=0;return}
     lastStockSig="";stockFails++;
     if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),10000*stockFails)}
@@ -1533,27 +1531,15 @@ function pollPauseSync(){
     smFresh();
     if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
   }).catch(()=>{});
-  /* 再看菜單頻道：別台收銀機改的售完／封鎖時段，以最後操作時間 st／ot 最新者為準 */
-  fetch("https://ntfy.sh/"+STOCK_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
-    let bestB=null,bestO=null;
-    t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d)return;
-      if(Array.isArray(d.blocked)&&(typeof d.st==="number")&&(!bestB||d.st>=bestB.st))bestB=d;
-      if(Array.isArray(d.out)&&(typeof d.ot==="number")&&(!bestO||d.ot>=bestO.ot))bestO=d;
-    }catch(e){}});
-    smFresh();let changed=false;
-    if(bestB&&bestB.st>(sm.st||0)){sm.s=bestB.blocked.slice();sm.st=bestB.st;changed=true}
-    if(bestO&&bestO.ot>(sm.ot||0)){items.forEach(x=>{x.out=bestO.out.includes(x.name)});sm.ot=bestO.ot;changed=true}
-    if(changed){smSave();save();renderItems();renderMenu();renderSlotMgr();publishStock(true);toast("已同步其他裝置的售完／時段")}
-  }).catch(()=>{});
 }
 
 /* ---------- 開始 ---------- */
 $("qd").value=ymd(Date.now());
-renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,30000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishStock(true);publishNotice(false);setInterval(()=>{publishStock(true);publishNotice(false)},20*60*1000);
+renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,60000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishStock(true);publishNotice(false);setInterval(()=>{publishStock(true);publishNotice(false)},20*60*1000);
 setInterval(checkDailyRollover,30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkDailyRollover()});
 window.addEventListener("pageshow",checkDailyRollover);
-paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,90000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
 </script>
 </body>
 </html>
