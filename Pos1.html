@@ -1951,7 +1951,6 @@ function updatePauseNotice() {
     if (copy) copy.textContent = "今天店休，暫不提供現場及線上接單。";
     if (thanks) thanks.innerHTML = "感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。";
   }
-  if (pauseCloseButton) pauseCloseButton.setAttribute("aria-label", currentNoticeMode === "busy" ? "關閉暫停線上接單公告" : "關閉今日公休公告");
   if (notice) notice.hidden = !paused || pauseNoticeDismissed;
 }
 var pauseCloseButton = document.getElementById("pauseNoticeClose");
@@ -1985,7 +1984,7 @@ function recomputeBooked() {
 }
 function pollSlots() {
   if (!SLOT_TOPIC || !window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + SLOT_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + SLOT_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
       var evs = [];
@@ -2116,9 +2115,8 @@ function applyMenu(d) {
   var groups = [], gi = {}, all = [], priceChanged = false;
   d.m.forEach(function (en) {
     var g = en[0] === "鑫鑫腸" ? "海鮮與加工品" : d.g[en[2]], it = byName[en[0]];
-    if (!it) it = { id: hid(en[0]), name: en[0], unit: (typeof en[3] === "string" && en[3]) ? en[3] : "份" };
+    if (!it) it = { id: hid(en[0]), name: en[0], unit: "份" };
     else if (it.price !== en[1]) priceChanged = true;
-    if (typeof en[3] === "string" && en[3]) it.unit = en[3];
     it.price = en[1];
     if (!(g in gi)) { gi[g] = groups.length; groups.push({ group: g, items: [] }); }
     groups[gi[g]].items.push(it); all.push(it);
@@ -2155,7 +2153,7 @@ function applyStock(names) {
 }
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
       var last = null, best = null;
@@ -2184,7 +2182,7 @@ pollStock();
 var noticeSeen = false;
 function pollNotice() {
   if (!window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw 0; return r.text(); })
     .then(function (t) {
       var best = null;
@@ -2239,7 +2237,7 @@ update();
 <script>
 /* ===== 加到主畫面（偽 APP）：Android 一鍵安裝、iPhone 顯示步驟、LINE 等內建瀏覽器提示改用瀏覽器開啟 ===== */
 (function () {
-  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {}); } catch (e) {}
+  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {}); } catch (e) {}
   var VER = "2026-11-23c", DEBUG = /[?&]a2hs=test/.test(location.search);   /* 網址加 ?a2hs=test 可強制顯示並列出診斷資訊 */
   var KEY = "pos1_a2hs_v2", DONE = "pos1_a2hs_done", SNOOZE = 7 * 864e5, ls = null;
   try {
