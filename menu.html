@@ -716,9 +716,8 @@ function applyMenu(d) {
     if (en[0] === "地瓜條") en[0] = "地瓜";
     var groupName = en[0] === "鑫鑫腸" ? "海鮮與加工品" : d.g[en[2]];
     var item = byName[en[0]];
-    if (!item) item = { id: hid(en[0]), name: en[0], unit: (typeof en[3] === "string" && en[3]) ? en[3] : "份" };
+    if (!item) item = { id: hid(en[0]), name: en[0], unit: "份" };
     else if (item.price !== en[1]) priceChanged = true;
-    if (typeof en[3] === "string" && en[3]) item.unit = en[3];
     item.price = en[1];
 
     if (!(groupName in gi)) {
@@ -792,28 +791,6 @@ var OPEN_MSGS = [
   "營業中！百頁豆腐、雞心、雞胗任你配。",
   "今天有營業，現場見！謝謝你的支持！"
 ];
-var BUSY_MSGS = [
-  "目前現場訂單較多，暫停線上接單，感謝耐心等候！",
-  "老闆正在全力製作現場餐點，線上點餐暫停中。",
-  "目前忙碌中，現場營業狀況請以攤位公告為準。",
-  "為了顧好每一份品質，暫時關閉線上接單。",
-  "今天有營業，但現場訂單較多，線上接單先休息一下。",
-  "感謝大家支持！忙碌時段暫停線上接單，謝謝體諒。",
-  "現場正在努力出餐中，線上點餐暫時不開放。",
-  "目前忙碌中，請稍候再試，謝謝您的耐心。",
-  "現場餐點持續製作中，線上接單暫停，感謝支持！",
-  "忙碌時段先以現場出餐為主，謝謝大家體諒。",
-  "今天照常營業，若現場人潮較多，請依現場狀況安排。",
-  "為確保出餐品質，目前暫停線上接單。",
-  "謝謝大家捧場！老闆正在努力出餐，線上接單暫停中。",
-  "目前現場較忙，請先留意公告，避免久候。",
-  "線上接單暫停中，恢復後會再開放，感謝您的支持！",
-  "現場忙碌中，暫時無法接收線上訂單，敬請見諒。",
-  "熱騰騰的餐點正在製作，忙碌時段先暫停線上接單。",
-  "目前以現場訂單為優先，線上接單暫停中。",
-  "感謝支持！忙碌狀態解除後，線上接單會再恢復。",
-  "今日營業中，若公告忙碌，代表線上接單暫時關閉。"
-];
 var HOLIDAY_MSGS = [
   "今日公休，暫不營業，謝謝您的體諒！",
   "今天店休，讓老闆休息一天，下次見！",
@@ -866,37 +843,25 @@ function startRotate(list, tag) {
 function closeShopNotice() { $sn("shopNotice").hidden = true; }
 function applyShopNotice(d) {
   shopNoticeReady = true;
-  var mode = d && d.paused ? (d.noticeMode === "busy" ? "busy" : "holiday") : "open";
-  if (mode === shopState) return;
-  shopState = mode;
-  $sn("snCard").setAttribute("data-mode", mode);
-  if (mode === "holiday") {
+  var holiday = !!(d && d.paused && d.noticeMode !== "busy");      /* 忙碌中 = 照常營業 */
+  var next = holiday ? "holiday" : "open";
+  if (next === shopState) return;
+  shopState = next;
+  $sn("snCard").setAttribute("data-mode", next);
+  if (holiday) {
     $sn("snTitle").textContent = "今日公休";
-    $sn("snHours").hidden = true;
-    $sn("snSub").hidden = false;
-    $sn("snSub").textContent = "今天店休，暫不提供現場及線上接單。感謝您的支持與體諒！";
+    $sn("snHours").hidden = true; $sn("snSub").hidden = false;
     $sn("snContact").hidden = !/^https:\/\//i.test(FB_URL);
     $sn("snGo").textContent = "我知道了";
-    startRotate(HOLIDAY_MSGS, "📢 店家公告");
-  } else if (mode === "busy") {
-    $sn("snTitle").textContent = "目前忙碌";
-    $sn("snHours").textContent = "🕕 現場營業時間 " + openHours();
-    $sn("snHours").hidden = false;
-    $sn("snSub").hidden = false;
-    $sn("snSub").textContent = "目前現場訂單較多，暫停線上接單；現場營業狀況請以攤位公告為準。";
-    $sn("snContact").hidden = true;
-    $sn("snGo").textContent = "我知道了";
-    startRotate(BUSY_MSGS, "⏳ 忙碌暫停接單公告");
+    startRotate(HOLIDAY_MSGS, "📢 店家公告");                      /* 公休也輪播 20 則公告 */
   } else {
     $sn("snTitle").textContent = "今日有營業";
     $sn("snHours").textContent = "🕕 營業時間 " + openHours();
-    $sn("snHours").hidden = false;
-    $sn("snSub").hidden = true;
-    $sn("snContact").hidden = true;
+    $sn("snHours").hidden = false; $sn("snSub").hidden = true; $sn("snContact").hidden = true;
     $sn("snGo").textContent = "開始算看看";
     startRotate(OPEN_MSGS, "📢 今日營業公告");
   }
-  $sn("shopNotice").hidden = false;
+  $sn("shopNotice").hidden = false;                                /* 一開網頁就跳出公告 */
   try { $sn("snGo").focus({ preventScroll: true }); } catch (e) {}
 }
 (function () {
@@ -907,11 +872,16 @@ function applyShopNotice(d) {
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeShopNotice(); });
   setTimeout(function () { if (!shopNoticeReady) applyShopNotice(null); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
 })();
-var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false;
-/* 公休／忙碌公告：只讀店家收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準） */
+var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false, noticeBestPt = -1;
+/* 公休／忙碌公告：只讀店家收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準）；忙碌中 = 照常營業 */
+function consumeNotice(d) {
+  if (!d || typeof d.pt !== "number" || d.pt < noticeBestPt) return;
+  noticeBestPt = d.pt; noticeTried = true; noticeSeen = true;
+  applyShopNotice({ paused: !!d.p, noticeMode: d.m });
+}
 function pollNotice() {
   if (!window.fetch) return;
-  fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw 0; return r.text(); })
     .then(function (t) {
       var best = null;
@@ -919,11 +889,36 @@ function pollNotice() {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
       var first = !noticeTried; noticeTried = true;
-      if (best) { noticeSeen = true; applyShopNotice({ paused: !!best.p, noticeMode: best.m }); }
+      if (best) consumeNotice(best);
       else if (first) pollStock();            /* 公告頻道沒有資料（超過 12 小時）：改用菜單頻道裡的舊狀態 */
     })
     .catch(function () { var first = !noticeTried; noticeTried = true; if (first) pollStock(); });
 }
+var noticeES = null;
+function startNoticeStream() {              /* 即時推送：店家一按公告，這裡幾乎立刻收到（不用等輪詢） */
+  if (!window.EventSource || noticeES || document.hidden) return;
+  try {
+    noticeES = new EventSource("https://ntfy.sh/" + NOTICE_TOPIC + "/sse?since=12h");
+    noticeES.onmessage = function (e) {
+      try { var m = JSON.parse(e.data); if (m.event !== "message") return; consumeNotice(JSON.parse(m.message)); } catch (_) {}
+    };
+  } catch (_) { noticeES = null; }
+}
+function stopNoticeStream() { if (noticeES) { try { noticeES.close(); } catch (_) {} noticeES = null; } }
+var pingES = {};
+function watchTopic(topic, fn) {            /* 即時推送：該頻道一有新訊息，立刻重抓一次最新狀態（不用等輪詢） */
+  if (!window.EventSource || pingES[topic] || document.hidden) return;
+  var timer = null;
+  try {
+    var es = new EventSource("https://ntfy.sh/" + topic + "/sse");
+    es.onmessage = function (e) {
+      try { var m = JSON.parse(e.data); if (m.event !== "message") return; } catch (_) { return; }
+      clearTimeout(timer); timer = setTimeout(fn, 400);
+    };
+    pingES[topic] = es;
+  } catch (_) {}
+}
+function unwatchAll() { Object.keys(pingES).forEach(function (k) { try { pingES[k].close(); } catch (_) {} delete pingES[k]; }); }
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return;
   fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
@@ -974,11 +969,13 @@ function applyPrices(map) {
 }
 try { applyPrices(JSON.parse(localStorage.getItem(PRICE_KEY))); } catch (e) {}
 pollNotice();
+startNoticeStream();
+watchTopic(STOCK_TOPIC, pollStock);
 pollStock();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 45000);
-setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 30000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 30000);
 document.addEventListener("visibilitychange", function () {
-  if (!document.hidden) { pollNotice(); pollStock(); }
+  if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); watchTopic(STOCK_TOPIC, pollStock); pollNotice(); pollStock(); }
 });
 /* ===== 電子支付（和線上點餐頁相同的收款碼） ===== */
 var LINE_URL = "https://qrcodepay.line.me/qr/payment/meM5GDhawEuFRuaBq42YwhMQLlbp%252Fi917pzSgI9u4YWlY%252FEwAFEN9US%252BmSv2SBgR";
@@ -1030,6 +1027,10 @@ document.getElementById("payPanel").addEventListener("click", function (e) {
 });
 var _updateBase = update;
 update = function () { _updateBase(); renderPay(); };
+pollStock();
+setInterval(pollStock, 45000);
+document.addEventListener("visibilitychange", function () { if (!document.hidden) pollStock(); });
+
 update();
 </script>
 </body>

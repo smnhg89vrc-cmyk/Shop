@@ -2179,7 +2179,16 @@ function pollStock() {
     .catch(function () {});
 }
 pollStock();
-var noticeSeen = false;
+var noticeSeen = false, noticeBestPt = -1;
+function applyNotice(d) {                   /* 以最後一次手動操作時間 pt 最新者為準 */
+  if (!d || typeof d.pt !== "number" || d.pt < noticeBestPt) return;
+  noticeBestPt = d.pt; noticeSeen = true;
+  var np = !!d.p, nm = d.m === "busy" ? "busy" : "holiday";
+  if (np === paused && nm === currentNoticeMode) return;
+  if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
+  paused = np; currentNoticeMode = nm;
+  updatePauseNotice(); renderTimePick();
+}
 function pollNotice() {
   if (!window.fetch) return Promise.resolve();
   return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
@@ -2189,22 +2198,44 @@ function pollNotice() {
       t.split("\n").forEach(function (l) {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
-      if (!best) return;
-      noticeSeen = true;
-      var np = !!best.p, nm = best.m === "busy" ? "busy" : "holiday";
-      if (np === paused && nm === currentNoticeMode) return;
-      if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
-      paused = np; currentNoticeMode = nm;
-      updatePauseNotice(); renderTimePick();
+      if (best) applyNotice(best);
     })
     .catch(function () {});
 }
+var noticeES = null;
+function startNoticeStream() {              /* 即時推送：店家一按公告，這裡幾乎立刻收到（不用等輪詢） */
+  if (!window.EventSource || noticeES || document.hidden) return;
+  try {
+    noticeES = new EventSource("https://ntfy.sh/" + NOTICE_TOPIC + "/sse?since=12h");
+    noticeES.onmessage = function (e) {
+      try { var m = JSON.parse(e.data); if (m.event !== "message") return; applyNotice(JSON.parse(m.message)); } catch (_) {}
+    };
+  } catch (_) { noticeES = null; }
+}
+function stopNoticeStream() { if (noticeES) { try { noticeES.close(); } catch (_) {} noticeES = null; } }
+var pingES = {};
+function watchTopic(topic, fn) {            /* 即時推送：該頻道一有新訊息，立刻重抓一次最新狀態（不用等輪詢） */
+  if (!window.EventSource || pingES[topic] || document.hidden) return;
+  var timer = null;
+  try {
+    var es = new EventSource("https://ntfy.sh/" + topic + "/sse");
+    es.onmessage = function (e) {
+      try { var m = JSON.parse(e.data); if (m.event !== "message") return; } catch (_) { return; }
+      clearTimeout(timer); timer = setTimeout(fn, 400);
+    };
+    pingES[topic] = es;
+  } catch (_) {}
+}
+function unwatchAll() { Object.keys(pingES).forEach(function (k) { try { pingES[k].close(); } catch (_) {} delete pingES[k]; }); }
+function startWatches() { watchTopic(STOCK_TOPIC, pollStock); watchTopic(SLOT_TOPIC, pollSlots); }
 pollNotice();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 90000);
-setInterval(function () { if (!document.hidden) pollStock(); }, 90000);
-setInterval(function () { if (!document.hidden) pollSlots(); }, 45000);
+startNoticeStream();
+startWatches();
+setInterval(function () { if (!document.hidden) pollNotice(); }, 30000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 30000);
+setInterval(function () { if (!document.hidden) pollSlots(); }, 30000);
 pollSlots();
-document.addEventListener("visibilitychange", function () { if (!document.hidden) { pollStock(); pollSlots(); pollNotice(); } });
+document.addEventListener("visibilitychange", function () { if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); startWatches(); pollStock(); pollSlots(); pollNotice(); } });
 
 update();
 </script>
