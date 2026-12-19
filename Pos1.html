@@ -1319,7 +1319,8 @@ var QR_TWQR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAakAAAGpCAAAAAASR5a
 var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","icash Pay","街口","玉山Wallet","ezPay","悠遊付"];
 /* 線上送單：訂單會推播到店家手機的 ntfy App。topic 相當於密碼，被亂用時請換一個新的 */
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
-var ORDER_SERVER = "https://ntfy.sh/";
+var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
+var ORDER_SERVER = RELAY;
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
 var FB_URL = "https://www.facebook.com/share/18uM4DJSed/?mibextid=wwXIfr";
@@ -1643,7 +1644,8 @@ function refreshSendUI() {
   setSendMsg(paidClaimed ? "已通知店家你已付款" : sentBefore ? "這張訂單已送出過。修改後再送一次，店家會以最新的為準" : "", "");
 }
 function postToShop(title, message) {
-  function attempt(retryServerError) {
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function attempt(n) {                       /* 限速(429)、伺服器忙(5xx)會退避重送；網路瞬斷只重送 1 次，避免訂單重複 */
     var ctl = window.AbortController ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
     return fetch(ORDER_SERVER, {
@@ -1658,13 +1660,18 @@ function postToShop(title, message) {
     }).then(function (r) {
       clearTimeout(timer);
       if (r.ok) return true;
-      if (retryServerError && r.status >= 500) {
-        return new Promise(function (resolve) { setTimeout(resolve, 900); }).then(function () { return attempt(false); });
+      if ((r.status === 429 || r.status >= 500) && n < 3) {
+        var ra = Number(r.headers.get("Retry-After")) || 0;
+        return wait(Math.min(Math.max(ra * 1000, 1500 * (n + 1)), 8000)).then(function () { return attempt(n + 1); });
       }
-      throw new Error("http " + r.status);
-    }, function (e) { clearTimeout(timer); throw e; });
+      var e = new Error("http " + r.status); e.status = r.status; throw e;
+    }, function (e) {
+      clearTimeout(timer);
+      if (n < 1) return wait(1500).then(function () { return attempt(n + 1); });
+      e.status = 0; throw e;
+    });
   }
-  return attempt(true);
+  return attempt(0);
 }
 function buildOrderText(code, ver) {
   var name = document.getElementById("custName").value.trim();
@@ -1727,8 +1734,9 @@ function sendOrderNow() {
     document.getElementById("cancelBtn").style.display = "block";
     setSendMsg(ver > 1 ? "✅ 修改已送出！已交給通知服務，請以店家確認為準" : "✅ 訂單已送出！已交給通知服務，請以店家確認為準", "ok");
     showDone(code, ver);
-  }).catch(function () {
-    setSendMsg("送出失敗，請確認網路後再試一次", "err");
+  }).catch(function (e) {
+    var st = e && e.status;
+    setSendMsg(st === 429 ? "通知服務目前太多人使用（429），請等 10 秒後再按一次" : st ? "送出失敗（伺服器回應 " + st + "），請再按一次；仍失敗請直接到現場點餐" : "送出失敗，請確認網路後再試一次", "err");
   }).then(function () {
     btn.disabled = false;
     sending = false;
@@ -2017,7 +2025,7 @@ function pollSlots() {
 function postSlot(k, code, slot) {
   if (!SLOT_TOPIC || !window.fetch) return Promise.resolve();
   var body = JSON.stringify({ topic: SLOT_TOPIC, title: "時段", message: JSON.stringify({ k: k, c: code, s: slot || "", d: todayStr() }), priority: 1 });
-  var go = function () { return fetch("https://ntfy.sh/", { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: body }); };
+  var go = function () { return fetch(RELAY, { method: "POST", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: body }); };
   return go().catch(function () { return new Promise(function (r) { setTimeout(r, 3000); }).then(go).catch(function () {}); });
 }
 function verifySlot() {                         /* 兩個人同一瞬間選同一格：先公告的人拿到，後面的人要改選 */
@@ -2223,7 +2231,7 @@ update();
 <script>
 /* ===== 加到主畫面（偽 APP）：Android 一鍵安裝、iPhone 顯示步驟、LINE 等內建瀏覽器提示改用瀏覽器開啟 ===== */
 (function () {
-  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {}); } catch (e) {}
+  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {}); } catch (e) {}
   var VER = "2026-11-23c", DEBUG = /[?&]a2hs=test/.test(location.search);   /* 網址加 ?a2hs=test 可強制顯示並列出診斷資訊 */
   var KEY = "pos1_a2hs_v2", DONE = "pos1_a2hs_done", SNOOZE = 7 * 864e5, ls = null;
   try {
