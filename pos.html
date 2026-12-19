@@ -1398,7 +1398,7 @@ $("orphanBtn").addEventListener("click",()=>{
   list.forEach(x=>{sm.r[x[1]]=x[0];delete slotMapPOS[x[1]];postSlotFree(x[1]);freedSent.add(x[1])});
   smSave();renderSlotMgr();publishStock();toast("已開放 "+list.length+" 個時段");
 });
-function setNoticeMode(mode){smFresh();sm.p=true;sm.noticeMode=mode;sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast(mode==="holiday"?"已發布今日公休公告":"已發布忙碌暫停接單公告")}
+function setNoticeMode(mode){smFresh();sm.p=true;sm.noticeMode=mode;sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true);toast(mode==="holiday"?"已發布今日公休公告":"已發布忙碌暫停接單公告")}
 /* ===== 列印訂單（80mm／58mm 感熱紙；用瀏覽器列印，裝置設好預設印表機即可） ===== */
 let printW=(()=>{try{return localStorage.getItem("pos2_pw")==="58"?58:80}catch(e){return 80}})();
 let autoPrint=(()=>{try{return localStorage.getItem("pos2_autoprint")==="1"}catch(e){return false}})();
@@ -1458,7 +1458,7 @@ $("shareCopy").addEventListener("click",()=>copyText($("shareUrl").value).then((
 $("sharePreview").addEventListener("click",()=>window.open($("shareUrl").value,"_blank"));
 $("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode("holiday"));
 $("busyNoticeBtn").addEventListener("click",()=>setNoticeMode("busy"));
-$("pauseBtn").addEventListener("click",()=>{smFresh();sm.p=false;sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast("已恢復線上接單，客人端公告已關閉")});
+$("pauseBtn").addEventListener("click",()=>{smFresh();sm.p=false;sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true);toast("已恢復線上接單，客人端公告已關閉")});
 
 /* ---------- 售完同步（送到客人頁） ---------- */
 const STOCK_TOPIC="salt-stock-h8ppt9tbymvyced3";
@@ -1470,23 +1470,27 @@ function postSlotFree(code){
 }
 const NOTICE_TOPIC="salt-notice-549f79bbb6c4c7375913";
 /* ntfy 發送器：一次只送一則；遇到 429／5xx 會依 Retry-After 退避重送，不再連環撞限速 */
-let ntfyQ=Promise.resolve(),ntfyHold=0;
-function ntfyPost(topic,title,obj,extra){
+let ntfyQ=Promise.resolve(),ntfyQLow=Promise.resolve(),ntfyHold=0;
+/* 兩條發送通道：即時通道（公告、菜單）優先；預約副本走低優先通道，慢慢送，不會把新公告堵在後面 */
+function ntfyPost(topic,title,obj,extra,low){
   const body=Object.assign({topic:topic,title:title,message:JSON.stringify(obj),priority:1},extra||{});
+  const tries=low?3:6,cap=low?60000:10000;
   const run=async()=>{
     let last=0;
-    for(let n=0;n<4;n++){
-      const w=ntfyHold-Date.now();if(w>0)await new Promise(r=>setTimeout(r,Math.min(w,60000)));
+    if(low)await new Promise(r=>setTimeout(r,3000));
+    for(let n=0;n<tries;n++){
+      const w=ntfyHold-Date.now();if(w>0)await new Promise(r=>setTimeout(r,Math.min(w,cap)));
       try{
         const r=await fetch(RELAY,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
         if(r.ok)return{ok:true,status:r.status};
         last=r.status;
-        if(r.status===429||r.status>=500){const ra=Number(r.headers.get("Retry-After"))||0;ntfyHold=Date.now()+Math.max(ra*1000,4000*(n+1)*(n+1));continue}
+        if(r.status===429||r.status>=500){const ra=Number(r.headers.get("Retry-After"))||0;ntfyHold=Date.now()+Math.min(Math.max(ra*1000,2500*(n+1)),30000);continue}
         return{ok:false,status:r.status};
-      }catch(e){last=0;ntfyHold=Date.now()+4000*(n+1)}
+      }catch(e){last=0;ntfyHold=Date.now()+Math.min(2500*(n+1),15000)}
     }
     return{ok:false,status:last};
   };
+  if(low){const p=ntfyQLow.then(run,run);ntfyQLow=p.then(()=>{},()=>{});return p}
   const p=ntfyQ.then(run,run);ntfyQ=p.then(()=>{},()=>{});return p;
 }
 /* 公告狀態：獨立一個極小的頻道（約 80 bytes），客人端只讀這個，不受菜單大小影響 */
@@ -1500,8 +1504,9 @@ function publishNotice(copies){
     if(noticeFails<=5)noticeRetryT=setTimeout(()=>publishNotice(false),15000*noticeFails);
     if(noticeFails===3)toast("⚠️ 公告同步失敗（"+(r.status?"伺服器回應 "+r.status:"網路不通")+"），會自動重試");
   });
-  /* ntfy 只保留 12 小時：同一狀態預約 8h、16h…64h 後再送一次，店家手機休眠、隔夜公休公告也不會消失 */
-  if(copies)for(let h=8;h<=64;h+=8)ntfyPost(NOTICE_TOPIC,"公告狀態",n,{delay:h+"h"});
+  /* ntfy 只保留 12 小時：同一狀態預約 11h、22h、33h 後再送一次，店家手機休眠、隔夜公休公告也不會消失 */
+  /* 副本延後送、低優先；若店家在這之前又按了別的公告（pt 變了），舊狀態的副本就不送 */
+  if(copies){const pt0=n.pt;setTimeout(()=>{if((sm.pt||0)!==pt0)return;for(let h=11;h<=33;h+=11)ntfyPost(NOTICE_TOPIC,"公告狀態",n,{delay:h+"h"},true)},8000)}
 }
 let lastStockSig="",stockFails=0,stockRetryT=null;
 function publishStock(force){
@@ -1523,6 +1528,14 @@ function publishStock(force){
   });
 }
 /* 多裝置同步：以「最後一次手動操作時間 pt」最新的為準，舊裝置不會蓋掉新狀態 */
+let noticeES=null,noticeSseT=null;
+function startNoticeSse(){   /* 另一支收銀手機一按公告，這支馬上同步（不用等輪詢） */
+  if(!window.EventSource||noticeES||document.hidden)return;
+  try{noticeES=new EventSource("https://ntfy.sh/"+NOTICE_TOPIC+"/sse");
+    noticeES.onmessage=e=>{try{if(JSON.parse(e.data).event!=="message")return}catch(_){return}clearTimeout(noticeSseT);noticeSseT=setTimeout(pollPauseSync,300)}}catch(_){noticeES=null}
+}
+function stopNoticeSse(){if(noticeES){try{noticeES.close()}catch(_){}noticeES=null}}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)stopNoticeSse();else{startNoticeSse();pollPauseSync()}});
 function pollPauseSync(){
   if(typeof fetch==="undefined")return;
   fetch("https://ntfy.sh/"+NOTICE_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
@@ -1535,11 +1548,11 @@ function pollPauseSync(){
 
 /* ---------- 開始 ---------- */
 $("qd").value=ymd(Date.now());
-renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,60000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishStock(true);publishNotice(false);setInterval(()=>{publishStock(true);publishNotice(false)},20*60*1000);
+renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,60000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});startNoticeSse();publishNotice(false);publishStock(true);setInterval(()=>{publishNotice(false);publishStock(true)},60*60*1000);
 setInterval(checkDailyRollover,30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkDailyRollover()});
 window.addEventListener("pageshow",checkDailyRollover);
-paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,90000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();setInterval(pollPauseSync,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
 </script>
 </body>
 </html>
