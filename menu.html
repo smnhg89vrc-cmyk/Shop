@@ -719,6 +719,7 @@ function applyMenu(d) {
     if (!item) item = { id: hid(en[0]), name: en[0], unit: "份" };
     else if (item.price !== en[1]) priceChanged = true;
     item.price = en[1];
+    if (typeof en[3] === "string" && en[3]) item.unit = en[3];
 
     if (!(groupName in gi)) {
       gi[groupName] = groups.length;
@@ -861,8 +862,8 @@ function applyShopNotice(d) {
     $sn("snGo").textContent = "開始算看看";
     startRotate(OPEN_MSGS, "📢 今日營業公告");
   }
-  $sn("shopNotice").hidden = false;                                /* 一開網頁就跳出公告 */
-  try { $sn("snGo").focus({ preventScroll: true }); } catch (e) {}
+  $sn("shopNotice").hidden = !holiday;                               /* 只有公休才跳出視窗；平常有營業只顯示上方跑馬燈，不擋計算機 */
+  if (holiday) { try { $sn("snGo").focus({ preventScroll: true }); } catch (e) {} }
 }
 (function () {
   if (/^https:\/\//i.test(FB_URL)) $sn("snContact").href = FB_URL;
@@ -883,7 +884,7 @@ function dbg(k, v) {
     dbgBox.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(0,0,0,.85);color:#9fe;font:11px/1.5 monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;pointer-events:none";
     document.body.appendChild(dbgBox);
   }
-  dbgBox.textContent = "版本 1219-c  " + hhmmss() + "\n" + Object.keys(dbgState).map(function (x) { return x + ": " + dbgState[x]; }).join("\n");
+  dbgBox.textContent = "版本 1219-d（快速聯動版）  " + hhmmss() + "\n" + Object.keys(dbgState).map(function (x) { return x + ": " + dbgState[x]; }).join("\n");
 }
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false, noticeBestPt = -1;
 /* 公休／忙碌公告：只讀店家收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準）；忙碌中 = 照常營業 */
@@ -993,7 +994,7 @@ startNoticeStream();
 watchTopic(STOCK_TOPIC, pollStock);
 pollStock();
 setInterval(function () { if (!document.hidden) pollNotice(); }, 60000);
-setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 15000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
+setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 15000);   /* 即時連線沒建立時，公告改成每 15 秒查一次 */
 setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
 document.addEventListener("visibilitychange", function () {
   if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); watchTopic(STOCK_TOPIC, pollStock); pollNotice(); pollStock(); }
@@ -1048,10 +1049,6 @@ document.getElementById("payPanel").addEventListener("click", function (e) {
 });
 var _updateBase = update;
 update = function () { _updateBase(); renderPay(); };
-pollStock();
-setInterval(pollStock, 45000);
-document.addEventListener("visibilitychange", function () { if (!document.hidden) pollStock(); });
-
 update();
 </script>
 </body>
