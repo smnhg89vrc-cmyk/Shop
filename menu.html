@@ -992,9 +992,9 @@ pollNotice();
 startNoticeStream();
 watchTopic(STOCK_TOPIC, pollStock);
 pollStock();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 30000);
-setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 10000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
-setInterval(function () { if (!document.hidden) pollStock(); }, 30000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 60000);
+setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 15000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
+setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
 document.addEventListener("visibilitychange", function () {
   if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); watchTopic(STOCK_TOPIC, pollStock); pollNotice(); pollStock(); }
 });

@@ -1959,8 +1959,9 @@ if (pauseCloseButton) pauseCloseButton.addEventListener("click", function () {
   updatePauseNotice();
 });
 function applyBooked(d) {                       /* 店家手動狀態：封鎖與暫停跨日保留，直到店家手動解除 */
-  if (!noticeSeen) paused = !!(d && d.paused);
-  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : "holiday");
+  var useStock = noticeTried && !noticeSeen;
+  if (useStock) paused = !!(d && d.paused);
+  var nextNoticeMode = useStock ? (d && d.noticeMode === "busy" ? "busy" : "holiday") : currentNoticeMode;
   if (nextNoticeMode !== currentNoticeMode || !paused) pauseNoticeDismissed = false;
   currentNoticeMode = nextNoticeMode;
   blockedSlots = d && Array.isArray(d.blocked) ? d.blocked.slice() : [];
@@ -2192,7 +2193,7 @@ function dbg(k, v) {
   }
   dbgBox.textContent = "版本 1219-c  " + hhmmss() + "\n" + Object.keys(dbgState).map(function (x) { return x + ": " + dbgState[x]; }).join("\n");
 }
-var noticeSeen = false, noticeBestPt = -1;
+var noticeSeen = false, noticeTried = false, noticeBestPt = -1;   /* noticeTried：公告頻道查過一次之後，才會參考菜單頻道的舊狀態（避免一載入就閃一下公休） */
 function applyNotice(d) {                   /* 以最後一次手動操作時間 pt 最新者為準 */
   if (!d || typeof d.pt !== "number" || d.pt < noticeBestPt) return;
   noticeBestPt = d.pt; noticeSeen = true;
@@ -2213,9 +2214,10 @@ function pollNotice() {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
       dbg("輪詢-公告", "成功 " + hhmmss() + (best ? "  p=" + best.p + " m=" + best.m : "  (頻道沒有訊息)"));
-      if (best) applyNotice(best);
+      var first = !noticeTried; noticeTried = true;
+      if (best) applyNotice(best); else if (first) pollStock();      /* 公告頻道沒資料（超過 12 小時）：才改用菜單頻道的舊狀態 */
     })
-    .catch(function () { dbg("輪詢-公告", "失敗 " + hhmmss()); });
+    .catch(function () { dbg("輪詢-公告", "失敗 " + hhmmss()); var first = !noticeTried; noticeTried = true; if (first) pollStock(); });
 }
 var noticeES = null, noticeOpen = false;
 function startNoticeStream() {              /* 即時推送：店家一按公告，這裡幾乎立刻收到（不用等輪詢） */
@@ -2251,10 +2253,10 @@ function startWatches() { watchTopic(STOCK_TOPIC, pollStock); watchTopic(SLOT_TO
 pollNotice();
 startNoticeStream();
 startWatches();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 30000);
-setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 10000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
-setInterval(function () { if (!document.hidden) pollStock(); }, 30000);
-setInterval(function () { if (!document.hidden) pollSlots(); }, 30000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 60000);
+setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 15000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
+setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
+setInterval(function () { if (!document.hidden) pollSlots(); }, 60000);
 pollSlots();
 document.addEventListener("visibilitychange", function () { if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); startWatches(); pollStock(); pollSlots(); pollNotice(); } });
 
