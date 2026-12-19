@@ -232,7 +232,7 @@ html{background:#164B43}
 .open-ticker .ot-msg{font-size:18px;font-weight:700;line-height:1.5;min-height:3em;transition:opacity .45s ease}
 .open-ticker .ot-msg.out{opacity:0}
 @media (prefers-reduced-motion:reduce){.open-ticker .ot-msg{transition:none}}
-/* ===== 開網頁就跳出的店家公告（今日有營業／今日公休），色調沿用本頁紅・金・米白 ===== */
+/* ===== 開網頁就跳出的店家公告（今日有營業／今日公休／已打烊），色調沿用本頁紅・金・米白 ===== */
 .sn{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(33,26,22,.62);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .sn[hidden]{display:none}
 .sn *{box-sizing:border-box}
@@ -250,8 +250,8 @@ html{background:#164B43}
 .sn-sub{margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.8}
 .sn-contact{display:inline-block;margin:12px 0 0;padding:9px 16px;border:1.5px solid var(--gold);border-radius:999px;color:var(--accent);font-size:13px;font-weight:700;text-decoration:none}
 .sn-go{display:block;width:100%;min-height:54px;margin:18px 0 0;padding:0 16px;border:0;border-radius:999px;background:var(--gold);color:#211A16;font:inherit;font-size:19px;font-weight:900;letter-spacing:.08em;cursor:pointer;-webkit-tap-highlight-color:transparent}
-.sn-card[data-mode="holiday"] .sn-title{color:var(--ink)}
-.sn-card[data-mode="holiday"] .sn-msg{font-size:19px}
+.sn-card[data-mode="holiday"] .sn-title,.sn-card[data-mode="closed"] .sn-title{color:var(--ink)}
+.sn-card[data-mode="holiday"] .sn-msg,.sn-card[data-mode="closed"] .sn-msg{font-size:19px}
 .sn-x:focus-visible,.sn-go:focus-visible,.sn-contact:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 @keyframes snIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:390px){.sn{padding:16px}.sn-title{font-size:30px}.sn-msg{font-size:18px}}
@@ -768,7 +768,10 @@ function applyStock(names) {
   update();
   if (removed.length) showPop({ title: "有品項剛賣完了", text: removed.join("、") + " 已從你的訂單移除" });
 }
-/* ===== 店家公告：POS 設「今日公休」→ 顯示公休公告；沒設公休（含「忙碌中」）→ 20 則「今日有營業」文宣輪播 ===== */
+/* ===== 店家公告（三種模式，文案輪播格式相同）：
+   23:00–17:50 不在營業時間：不管 POS 設什麼，一律「已打烊」；
+   17:50–23:00 才看 POS 設定：POS 設「今日公休」→ 公休公告；
+   沒設公休（含「忙碌中」／恢復線上接單）→ 20 則「今日有營業」文宣輪播 ===== */
 var OPEN_MSGS = [
   "今天有營業！{H}，歡迎來現場。",
   "今日有營業，熱騰騰的鹽酥雞等你來！",
@@ -813,7 +816,29 @@ var HOLIDAY_MSGS = [
   "台灣第一家鹽酥雞，今天公休一天，謝謝！",
   "今日店休，期待下次營業時再見到您！"
 ];
-var shopState = "", curMsgs = OPEN_MSGS, otTimer = null, otIdx = 0, shopNoticeReady = false;
+var CLOSED_MSGS = [
+  "已打烊囉，今天先休息，明天 18:00 再見！",
+  "今天打烊了，謝謝您的支持，明天見！",
+  "我們已經打烊，熱騰騰的鹽酥雞明天 18:00 再開賣！",
+  "打烊時間到，期待明天 18:00 再為您服務！",
+  "今天已打烊，先用計算機算好，明天來直接點！",
+  "謝謝您今天的光顧，我們已打烊，明天見！",
+  "已打烊，30 年老店明天 18:00 照常營業！",
+  "今天營業結束了，明天 18:00 再來吃鹽酥雞！",
+  "打烊囉，想吃的朋友明天 18:00 別錯過！",
+  "今天先打烊，養足精神明天再炸給您吃！",
+  "已打烊，最新營業消息歡迎追蹤我們的粉絲專頁！",
+  "今天打烊了，謝謝您的體諒與支持！",
+  "我們下班囉，明天 18:00，221 巷再見！",
+  "已打烊，明天再來，熱騰騰的等著您！",
+  "打烊時間到囉，明天 18:00 歡迎再來！",
+  "今天已打烊，期待明天再見到您！",
+  "謝謝您的支持，今天打烊，明天見！",
+  "已打烊囉，記得明天 18:00 來 221 巷！",
+  "今天營業結束，謝謝您，明天 18:00 再見！",
+  "打烊了，晚安！明天 18:00 再來吃鹽酥雞！"
+];
+var shopState = "", curMsgs = OPEN_MSGS, otTimer = null, otIdx = 0, shopNoticeReady = false, lastShopData = null;
 function $sn(id) { return document.getElementById(id); }
 function openHours() {
   var h = document.querySelector(".hrs");
@@ -844,12 +869,23 @@ function closeShopNotice() { $sn("shopNotice").hidden = true; }
 function applyShopNotice(d) {
   var firstApply = !shopNoticeReady;
   shopNoticeReady = true;
-  var holiday = !!(d && d.paused && d.noticeMode !== "busy");      /* 忙碌中 = 照常營業 */
-  var next = holiday ? "holiday" : "open";
+  lastShopData = d || null;   /* 記住 POS 最新狀態，供時段切換時重新判斷 */
+  /* 23:00–17:50 不在營業時間：不管 POS 設什麼，一律已打烊；17:50–23:00 才看 POS 設定 */
+  var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+  var closedHours = mins >= 23 * 60 || mins < 17 * 60 + 50;
+  var holiday = !closedHours && !!(d && d.paused && d.noticeMode !== "busy");      /* 忙碌中 = 照常營業 */
+  var next = closedHours ? "closed" : (holiday ? "holiday" : "open");
   var changed = next !== shopState;
   shopState = next;
   $sn("snCard").setAttribute("data-mode", next);
-  if (holiday) {
+  if (next === "closed") {
+    $sn("snTitle").textContent = "已打烊";
+    $sn("snHours").textContent = "🕕 營業時間 " + openHours();
+    $sn("snHours").hidden = false; $sn("snSub").hidden = false;
+    $sn("snContact").hidden = !/^https:\/\//i.test(FB_URL);
+    $sn("snGo").textContent = "我知道了";
+    if (changed || firstApply) startRotate(CLOSED_MSGS, "📢 店家公告");
+  } else if (holiday) {
     $sn("snTitle").textContent = "今日公休";
     $sn("snHours").hidden = true; $sn("snSub").hidden = false;
     $sn("snContact").hidden = !/^https:\/\//i.test(FB_URL);
@@ -876,6 +912,7 @@ function applyShopNotice(d) {
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeShopNotice(); });
   setTimeout(function () { if (!shopNoticeReady) applyShopNotice(null); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
 })();
+setInterval(function () { if (shopNoticeReady) applyShopNotice(lastShopData); }, 30000);   /* 每 30 秒看一次時間，17:50／23:00 到點自動切換公告（同狀態不會重跳） */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false;
 /* 公休／忙碌公告：只讀店家收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準） */
 function pollNotice() {
