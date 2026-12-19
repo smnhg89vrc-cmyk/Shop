@@ -1951,6 +1951,7 @@ function updatePauseNotice() {
     if (copy) copy.textContent = "今天店休，暫不提供現場及線上接單。";
     if (thanks) thanks.innerHTML = "感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。";
   }
+  if (pauseCloseButton) pauseCloseButton.setAttribute("aria-label", currentNoticeMode === "busy" ? "關閉暫停線上接單公告" : "關閉今日公休公告");
   if (notice) notice.hidden = !paused || pauseNoticeDismissed;
 }
 var pauseCloseButton = document.getElementById("pauseNoticeClose");
@@ -1959,9 +1960,8 @@ if (pauseCloseButton) pauseCloseButton.addEventListener("click", function () {
   updatePauseNotice();
 });
 function applyBooked(d) {                       /* 店家手動狀態：封鎖與暫停跨日保留，直到店家手動解除 */
-  var useStock = noticeTried && !noticeSeen;
-  if (useStock) paused = !!(d && d.paused);
-  var nextNoticeMode = useStock ? (d && d.noticeMode === "busy" ? "busy" : "holiday") : currentNoticeMode;
+  if (!noticeSeen) paused = !!(d && d.paused);
+  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : "holiday");
   if (nextNoticeMode !== currentNoticeMode || !paused) pauseNoticeDismissed = false;
   currentNoticeMode = nextNoticeMode;
   blockedSlots = d && Array.isArray(d.blocked) ? d.blocked.slice() : [];
@@ -1985,7 +1985,7 @@ function recomputeBooked() {
 }
 function pollSlots() {
   if (!SLOT_TOPIC || !window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + SLOT_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + SLOT_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
       var evs = [];
@@ -2116,8 +2116,9 @@ function applyMenu(d) {
   var groups = [], gi = {}, all = [], priceChanged = false;
   d.m.forEach(function (en) {
     var g = en[0] === "鑫鑫腸" ? "海鮮與加工品" : d.g[en[2]], it = byName[en[0]];
-    if (!it) it = { id: hid(en[0]), name: en[0], unit: "份" };
+    if (!it) it = { id: hid(en[0]), name: en[0], unit: (typeof en[3] === "string" && en[3]) ? en[3] : "份" };
     else if (it.price !== en[1]) priceChanged = true;
+    if (typeof en[3] === "string" && en[3]) it.unit = en[3];
     it.price = en[1];
     if (!(g in gi)) { gi[g] = groups.length; groups.push({ group: g, items: [] }); }
     groups[gi[g]].items.push(it); all.push(it);
@@ -2154,7 +2155,7 @@ function applyStock(names) {
 }
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
       var last = null, best = null;
@@ -2180,85 +2181,32 @@ function pollStock() {
     .catch(function () {});
 }
 pollStock();
-/* 診斷面板：網址後面加 ?debug=1 就會在畫面下方顯示即時連線狀態（給排錯用，平常不會出現） */
-var DBG = /[?&]debug=1/.test(location.search), dbgBox = null, dbgState = {};
-function hhmmss() { return new Date().toTimeString().slice(0, 8); }
-function dbg(k, v) {
-  if (!DBG) return;
-  dbgState[k] = v;
-  if (!dbgBox) {
-    dbgBox = document.createElement("div");
-    dbgBox.style.cssText = "position:fixed;left:6px;right:6px;bottom:6px;z-index:99999;background:rgba(0,0,0,.85);color:#9fe;font:11px/1.5 monospace;padding:8px 10px;border-radius:8px;white-space:pre-wrap;pointer-events:none";
-    document.body.appendChild(dbgBox);
-  }
-  dbgBox.textContent = "版本 1219-c  " + hhmmss() + "\n" + Object.keys(dbgState).map(function (x) { return x + ": " + dbgState[x]; }).join("\n");
-}
-var noticeSeen = false, noticeTried = false, noticeBestPt = -1;   /* noticeTried：公告頻道查過一次之後，才會參考菜單頻道的舊狀態（避免一載入就閃一下公休） */
-function applyNotice(d) {                   /* 以最後一次手動操作時間 pt 最新者為準 */
-  if (!d || typeof d.pt !== "number" || d.pt < noticeBestPt) return;
-  noticeBestPt = d.pt; noticeSeen = true;
-  dbg("目前公告狀態", "p=" + d.p + " m=" + d.m + " pt=" + d.pt);
-  var np = !!d.p, nm = d.m === "busy" ? "busy" : "holiday";
-  if (np === paused && nm === currentNoticeMode) return;
-  if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
-  paused = np; currentNoticeMode = nm;
-  updatePauseNotice(); renderTimePick();
-}
+var noticeSeen = false;
 function pollNotice() {
   if (!window.fetch) return Promise.resolve();
-  return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h&_=" + Date.now(), { cache: "no-store" })
+  return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw 0; return r.text(); })
     .then(function (t) {
       var best = null;
       t.split("\n").forEach(function (l) {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
-      dbg("輪詢-公告", "成功 " + hhmmss() + (best ? "  p=" + best.p + " m=" + best.m : "  (頻道沒有訊息)"));
-      var first = !noticeTried; noticeTried = true;
-      if (best) applyNotice(best); else if (first) pollStock();      /* 公告頻道沒資料（超過 12 小時）：才改用菜單頻道的舊狀態 */
+      if (!best) return;
+      noticeSeen = true;
+      var np = !!best.p, nm = best.m === "busy" ? "busy" : "holiday";
+      if (np === paused && nm === currentNoticeMode) return;
+      if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
+      paused = np; currentNoticeMode = nm;
+      updatePauseNotice(); renderTimePick();
     })
-    .catch(function () { dbg("輪詢-公告", "失敗 " + hhmmss()); var first = !noticeTried; noticeTried = true; if (first) pollStock(); });
+    .catch(function () {});
 }
-var noticeES = null, noticeOpen = false;
-function startNoticeStream() {              /* 即時推送：店家一按公告，這裡幾乎立刻收到（不用等輪詢） */
-  if (!window.EventSource || noticeES || document.hidden) return;
-  try {
-    noticeES = new EventSource("https://ntfy.sh/" + NOTICE_TOPIC + "/sse?since=12h");
-    noticeES.onopen = function () { noticeOpen = true; dbg("即時-公告", "已連線 " + hhmmss()); };
-    noticeES.onerror = function () { noticeOpen = false; dbg("即時-公告", "中斷，重連中 " + hhmmss()); };
-    noticeES.onmessage = function (e) {
-      try { var m = JSON.parse(e.data); if (m.event !== "message") return; dbg("即時-公告", "收到訊息 " + hhmmss()); applyNotice(JSON.parse(m.message)); } catch (_) {}
-    };
-  } catch (_) { noticeES = null; }
-}
-function stopNoticeStream() { noticeOpen = false; if (noticeES) { try { noticeES.close(); } catch (_) {} noticeES = null; } }
-var pingES = {};
-function watchTopic(topic, fn) {            /* 即時推送：該頻道一有新訊息，立刻重抓一次最新狀態（不用等輪詢） */
-  if (!window.EventSource || pingES[topic] || document.hidden) return;
-  var timer = null;
-  try {
-    var es = new EventSource("https://ntfy.sh/" + topic + "/sse");
-    es.onmessage = function (e) {
-      try { var m = JSON.parse(e.data); if (m.event !== "message") return; } catch (_) { return; }
-      dbg("即時-" + topic.slice(5, 10), "收到訊息 " + hhmmss());
-      clearTimeout(timer); timer = setTimeout(fn, 400);
-    };
-    es.onopen = function () { dbg("即時-" + topic.slice(5, 10), "已連線 " + hhmmss()); };
-    es.onerror = function () { dbg("即時-" + topic.slice(5, 10), "中斷，重連中 " + hhmmss()); };
-    pingES[topic] = es;
-  } catch (_) {}
-}
-function unwatchAll() { Object.keys(pingES).forEach(function (k) { try { pingES[k].close(); } catch (_) {} delete pingES[k]; }); }
-function startWatches() { watchTopic(STOCK_TOPIC, pollStock); watchTopic(SLOT_TOPIC, pollSlots); }
 pollNotice();
-startNoticeStream();
-startWatches();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 60000);
-setInterval(function () { if (!document.hidden && !noticeOpen) pollNotice(); }, 15000);   /* 即時連線沒建立時，公告改成每 10 秒查一次 */
-setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
-setInterval(function () { if (!document.hidden) pollSlots(); }, 60000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 90000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 90000);
+setInterval(function () { if (!document.hidden) pollSlots(); }, 45000);
 pollSlots();
-document.addEventListener("visibilitychange", function () { if (document.hidden) { stopNoticeStream(); unwatchAll(); } else { startNoticeStream(); startWatches(); pollStock(); pollSlots(); pollNotice(); } });
+document.addEventListener("visibilitychange", function () { if (!document.hidden) { pollStock(); pollSlots(); pollNotice(); } });
 
 update();
 </script>
@@ -2291,7 +2239,7 @@ update();
 <script>
 /* ===== 加到主畫面（偽 APP）：Android 一鍵安裝、iPhone 顯示步驟、LINE 等內建瀏覽器提示改用瀏覽器開啟 ===== */
 (function () {
-  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(function () {}); } catch (e) {}
+  try { if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(function () {}); } catch (e) {}
   var VER = "2026-11-23c", DEBUG = /[?&]a2hs=test/.test(location.search);   /* 網址加 ?a2hs=test 可強制顯示並列出診斷資訊 */
   var KEY = "pos1_a2hs_v2", DONE = "pos1_a2hs_done", SNOOZE = 7 * 864e5, ls = null;
   try {
