@@ -270,6 +270,8 @@ h2{margin:28px 0 4px;font-size:23px;letter-spacing:.04em;padding-bottom:6px;bord
 .send .tp-slot{min-height:50px;font:inherit;font-size:18px;font-weight:800;color:var(--ink);background:var(--bg);border:3px solid var(--line);border-radius:12px;cursor:pointer}
 .tp-slot.sel{border-color:var(--btn);background:var(--btn);color:#fff}
 .tp-slot.taken{text-decoration:line-through;color:var(--muted);opacity:.5;cursor:not-allowed;background:transparent}
+.tp-slot.prep{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;line-height:1.05}
+.tp-prep-label{display:block;font-size:11px;font-weight:800;letter-spacing:.04em;text-decoration:none;line-height:1.2}
 .tp-note,.tp-closed{margin:8px 0 0;color:var(--muted);font-size:14px}
 .tp-closed{font-weight:800;color:var(--accent);font-size:16px}
 
@@ -1886,13 +1888,16 @@ var SLOT_MIN = 5, SLOT_CAP = 1, LEAD_MIN = 10;   /* 一鍋約 5 分鐘，每個�
 var booked = {}, tpHour = null, sentSlot = "", paused = false;
 function hhmm(m) { return ("0" + Math.floor(m / 60)).slice(-2) + ":" + ("0" + (m % 60)).slice(-2); }
 function todayStr() { var d = new Date(); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function isPrepSlot(v) { return v === "18:00" || v === "18:05"; }
 function slotList() {
   var now = new Date(), cur = now.getHours() * 60 + now.getMinutes() + LEAD_MIN;
-  var start = Math.max(18 * 60, Math.ceil(cur / SLOT_MIN) * SLOT_MIN), out = [];
+  var start = Math.max(18 * 60 + 10, Math.ceil(cur / SLOT_MIN) * SLOT_MIN), out = [18 * 60, 18 * 60 + 5];
+  /* 18:00、18:05 固定保留作備料時段；其他時段照原本的提前 10 分鐘規則開放。 */
   for (var m = start; m <= 23 * 60; m += SLOT_MIN) out.push(m);
   return out;
 }
 function slotTaken(v) {
+  if (isPrepSlot(v)) return true;
   return (booked[v] || 0) >= SLOT_CAP;
 }
 function renderTimePick() {
@@ -1913,8 +1918,10 @@ function renderTimePick() {
     return '<button type="button" class="tp-h' + (h === tpHour ? " on" : "") + '" data-h="' + h + '">' + h + " 點<small>" + (f ? "可選 " + f : "已滿") + "</small></button>";
   }).join("");
   var chips = slots.filter(function (m) { return Math.floor(m / 60) === tpHour; }).map(function (m) {
-    var v = hhmm(m), t = slotTaken(v);
-    return '<button type="button" class="tp-slot' + (v === cur ? " sel" : "") + (t ? " taken" : "") + '" data-v="' + v + '"' + (t ? ' disabled aria-label="' + v + ' 已被預約"' : "") + ">" + v + "</button>";
+    var v = hhmm(m), prep = isPrepSlot(v), t = slotTaken(v);
+    var label = prep ? v + '<small class="tp-prep-label">備料中</small>' : v;
+    var aria = prep ? v + " 備料中，無法預約" : (t ? v + " 已被預約" : v);
+    return '<button type="button" class="tp-slot' + (v === cur ? " sel" : "") + (t ? " taken" : "") + (prep ? " prep" : "") + '" data-v="' + v + '"' + (t ? ' disabled aria-label="' + aria + '"' : "") + ">" + label + "</button>";
   }).join("");
   box.innerHTML = '<div class="tp-hours">' + hb + '</div><div class="tp-grid">' + chips + "</div>";
 }
