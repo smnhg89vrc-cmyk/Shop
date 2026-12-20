@@ -1375,7 +1375,7 @@ function buildMenu(){
   sortMenuItems(ALL.slice()).filter(function(i){return menuCategory==="全部"||categoryOf(i)===menuCategory;}).forEach(function(i){
     var q=qty[i.id]||0, out=!!soldOut[i.name];
     html+='<div class="menu-tile'+(q?' selected':'')+(out?' soldout':'')+'" id="row-'+i.id+'">'+
-      '<button type="button" class="tile-add" data-id="'+i.id+'" data-d="1" '+(out||q>=MAX_QTY?'disabled':'')+'><span class="tile-name">'+i.name+'</span><span class="tile-price">'+(out?'已售完':money(i.price)+'／'+i.unit)+'</span>'+'<span class="tile-qty">'+q+' 份</span>'+'</button>'+
+      '<button type="button" class="tile-add" data-id="'+i.id+'" data-d="1" '+(out||q>=MAX_QTY?'disabled':'')+'><span class="tile-name">'+escH(i.name)+'</span><span class="tile-price">'+(out?'已售完':money(i.price)+'／'+escH(i.unit))+'</span>'+'<span class="tile-qty">'+q+' 份</span>'+'</button>'+
       '<div class="tile-ops"><button type="button" data-id="'+i.id+'" data-d="-1" '+(q===0?'disabled':'')+'>−</button><span class="tile-count">'+q+'</span><button type="button" data-id="'+i.id+'" data-d="1" '+(out||q>=MAX_QTY?'disabled':'')+'>＋</button></div></div>';
   });
   document.getElementById("menu").innerHTML=html;
@@ -1433,7 +1433,7 @@ function renderExtras(t) {
   if (picks.length) {
     var h = '<p class="sugg-title">💡 想再多吃一點？點一下就加一份</p><div class="sugg">';
     picks.forEach(function (i) {
-      h += '<button type="button" data-add="' + i.id + '">+ ' + i.name + " " + money(i.price) + "</button>";
+      h += '<button type="button" data-add="' + i.id + '">+ ' + escH(i.name) + " " + money(i.price) + "</button>";
     });
     sug.innerHTML = h + "</div>";
   } else {
@@ -1454,6 +1454,7 @@ var prevT = 0;
 var fxRun = 0;
 var popTimer = null;
 
+function escH(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
 function showPop(m) {
   var pop = document.getElementById("pop");
   pop.innerHTML = m.title + "<small>" + m.text + "</small>";
@@ -1554,7 +1555,7 @@ function update() {
     var q = qty[i.id] || 0;
     if (q > 0) {
       any = true;
-      lines += "<li><span>" + i.name + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
+      lines += "<li><span>" + escH(i.name) + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
     }
   });
   var box = document.getElementById("lines");
@@ -1604,23 +1605,21 @@ document.getElementById("chips").addEventListener("click", function (e) {
 var orderEl = document.getElementById("order");
 var lastFocus = null, wake = null;
 
-function orderCode() {
-  var L = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-  var r = new Uint32Array(2);
-  if (window.crypto && window.crypto.getRandomValues) {
-    window.crypto.getRandomValues(r);
-  } else {
-    r[0] = Math.floor(Math.random() * 4294967295);
-    r[1] = Math.floor(Math.random() * 4294967295);
+function orderCode() {   /* 字母 + 3 位數（24,000 種），並避開今天已被占用的號碼 */
+  var L = "ABCDEFGHJKLMNPQRSTUVWXYZ", code = "";
+  for (var tries = 0; tries < 30; tries++) {
+    var r = new Uint32Array(2);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(r);
+    } else {
+      r[0] = Math.floor(Math.random() * 4294967295);
+      r[1] = Math.floor(Math.random() * 4294967295);
+    }
+    code = L.charAt(r[0] % L.length) + ("00" + (r[1] % 1000)).slice(-3);
+    if (typeof slotMap === "undefined" || !slotMap || !slotMap[code]) break;
   }
-  return L.charAt(r[0] % L.length) + ("0" + (r[1] % 100)).slice(-2);
+  return code;
 }
-
-var sending = false;
-var currentCode = null;   /* 這一單已送出過的號碼（修改時沿用，店家才知道是同一單） */
-var lastSig = null;       /* 上次送出的內容，用來判斷有沒有修改 */
-var version = 0;
-
 function setSendMsg(text, kind) {
   var m = document.getElementById("sendMsg");
   m.textContent = text;
@@ -1751,7 +1750,7 @@ function showDone(code, ver, quiet) {
   var li = "";
   ALL.forEach(function (i) {
     var q = qty[i.id] || 0;
-    if (q > 0) li += "<li><span>" + i.name + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
+    if (q > 0) li += "<li><span>" + escH(i.name) + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
   });
   var note = document.getElementById("custNote").value.trim();
   document.getElementById("doneT").textContent = ver > 1 ? "🔄 訂單已更新！" : "🎉 訂單已送出！";
@@ -2084,7 +2083,7 @@ function openOrder() {
   var li = "";
   ALL.forEach(function (i) {
     var q = qty[i.id] || 0;
-    if (q > 0) li += "<li><span>" + i.name + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
+    if (q > 0) li += "<li><span>" + escH(i.name) + " × " + q + "</span><span>" + money(q * i.price) + "</span></li>";
   });
   document.getElementById("orderLines").innerHTML = li;
   document.getElementById("orderTotal").textContent = money(total());
@@ -2144,7 +2143,7 @@ function applyMenu(d) {
   var i, e;
   for (i = 0; i < d.m.length; i++) {                         /* 資料不完整或怪怪的，整份不採用 */
     e = d.m[i];
-    if (!Array.isArray(e) || typeof e[0] !== "string" || !e[0] || typeof e[1] !== "number" || !(e[1] >= 0 && e[1] <= 9999) || typeof d.g[e[2]] !== "string") return;
+    if (!Array.isArray(e) || typeof e[0] !== "string" || !e[0] || e[0].length > 30 || /[<>&"'`\\]/.test(e[0]) || typeof e[1] !== "number" || !(e[1] >= 0 && e[1] <= 9999) || typeof d.g[e[2]] !== "string") return;
   }
   var byName = {}; ALL.forEach(function (x) { byName[x.name] = x; });
   var groups = [], gi = {}, all = [], priceChanged = false;
@@ -2171,7 +2170,7 @@ function applyMenu(d) {
   var hadTotal = total() > 0;
   MENU = groups; ALL = all; menuSig = sig;
   buildMenu(); update();
-  if (removed.length) showPop({ title: "有品項調整了", text: removed.join("、") + " 暫時不供應，已從你的餐點移除" });
+  if (removed.length) showPop({ title: "有品項調整了", text: escH(removed.join("、")) + " 暫時不供應，已從你的餐點移除" });
   else if (priceChanged && hadTotal) showPop({ title: "價格已更新", text: "菜單價格有調整，金額已重新計算" });
 }
 
@@ -2184,7 +2183,7 @@ function applyStock(names) {
     if (soldOut[i.name] && qty[i.id]) { removed.push(i.name); delete qty[i.id]; }
   });
   update();
-  if (removed.length) showPop({ title: "有品項剛賣完了", text: removed.join("、") + " 已從你的訂單移除" });
+  if (removed.length) showPop({ title: "有品項剛賣完了", text: escH(removed.join("、")) + " 已從你的訂單移除" });
 }
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return Promise.resolve();

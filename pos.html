@@ -1138,14 +1138,14 @@ async function pollPosSync(){
     const r=await fetch("https://ntfy.sh/"+POS_SYNC_TOPIC+"/json?poll=1&since="+encodeURIComponent(since),{cache:"no-store"});
     if(!r.ok)throw new Error("HTTP "+r.status);
     const body=await r.text();
-    body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handlePosSyncMessage(JSON.parse(line))}catch(e){}});
+    body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(line)))}catch(e){}});
   }catch(e){}finally{posSyncBusy=false}
 }
 let posSyncES=null,posSyncSending=new Set();
 function connectPosSync(){
   if(!POS_SYNC_TOPIC||typeof EventSource==="undefined")return;
   try{if(posSyncES)posSyncES.close()}catch(e){}
-  try{posSyncES=new EventSource("https://ntfy.sh/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onmessage=e=>{try{handlePosSyncMessage(JSON.parse(e.data))}catch(x){}}}catch(e){}
+  try{posSyncES=new EventSource("https://ntfy.sh/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onmessage=e=>{try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(e.data)))}catch(x){}}}catch(e){}
   pollPosSync();
 }
 function saveO(){
@@ -1156,7 +1156,7 @@ function saveO(){
 const num=s=>parseInt(String(s).replace(/,/g,""))||0;
 const payKeyOf=l=>{if(!l||/^現場付現/.test(l))return"現金";if(/^LINE Pay/.test(l))return"LINE Pay";if(/^一卡通/.test(l))return"一卡通";const m=l.match(/^TWQR（(.+)）/),a=m?m[1]:"";return a==="街口"?"街口":a==="全支付"?"全支付":"其他 TWQR"};
 function parseMsg(title,msg){
-  const code=(msg.match(/號碼\s+([A-Z]\d{2})/)||[])[1];if(!code)return null;
+  const code=(msg.match(/號碼\s+([A-Z]\d{2,3})/)||[])[1];if(!code)return null;
   if(/^💰/.test(title))return{code:code,paidClaim:true,payLabel:(msg.match(/已用 (.+?) 付款/)||[])[1]||""};
   if(/^❌/.test(title)||/已取消/.test(msg))return{code:code,cancel:true};
   const its=[];

@@ -10,6 +10,10 @@ const QUIET_TOPICS = new Set([
   "salt-notice-549f79bbb6c4c7375913"  // 公休／忙碌公告
 ]);
 const FIELDS = ["topic", "title", "message", "priority", "tags", "click", "delay"];
+// 訂單通知的優先權／標籤／點擊連結一律由 Worker 決定，不採用瀏覽器傳來的值（避免被塞釣魚連結或延遲發送）
+const ORDER_PRIORITY = 5;
+const ORDER_TAGS = ["rotating_light", "fried_shrimp"];
+const ORDER_CLICK = "https://ntfy.sh/" + ORDER_TOPIC;
 
 export default {
   async fetch(req, env) {
@@ -26,7 +30,7 @@ export default {
 
     let body;
     try { body = JSON.parse(await req.text()); } catch (e) { return new Response("bad json", { status: 400, headers: cors }); }
-    if (!body || (body.topic !== ORDER_TOPIC && !QUIET_TOPICS.has(body.topic))) return new Response("bad topic", { status: 403, headers: cors });
+    if (!body || typeof body !== "object" || (body.topic !== ORDER_TOPIC && !QUIET_TOPICS.has(body.topic))) return new Response("bad topic", { status: 403, headers: cors });
     const clean = {};
     FIELDS.forEach(k => { if (body[k] !== undefined) clean[k] = body[k]; });
     if (JSON.stringify(clean).length > 6000) return new Response("too large", { status: 413, headers: cors });
@@ -34,14 +38,30 @@ export default {
     const auth = env.NTFY_TOKEN ? { "Authorization": "Bearer " + env.NTFY_TOKEN } : {};   // 選用：ntfy 帳號 token
     let r;
     if (clean.topic === ORDER_TOPIC) {
+      if (typeof clean.title !== "string" || typeof clean.message !== "string" || !clean.message.trim() || clean.title.length > 300) {
+        return new Response("bad order", { status: 400, headers: cors });
+      }
+      const order = {
+        topic: ORDER_TOPIC,
+        title: clean.title,
+        message: clean.message,
+        priority: ORDER_PRIORITY,
+        tags: ORDER_TAGS,
+        click: ORDER_CLICK
+      };
       r = await fetch("https://ntfy.sh/", {
         method: "POST",
         headers: { ...auth, "Content-Type": "application/json" },
-        body: JSON.stringify(clean)
+        body: JSON.stringify(order)
       });
     } else {
       const h = { ...auth, "Firebase": "no", "Priority": "min", "Content-Type": "text/plain; charset=utf-8" };
-      if (clean.delay) h["Delay"] = String(clean.delay);
+      if (clean.delay !== undefined) {
+        // 只接受 1～72 小時的「Nh」格式（ntfy 最長可延遲 3 天）
+        const dm = /^(\d{1,2})h$/.exec(String(clean.delay));
+        if (!dm || +dm[1] < 1 || +dm[1] > 72) return new Response("bad delay", { status: 400, headers: cors });
+        h["Delay"] = dm[0];
+      }
       const msg = typeof clean.message === "string" ? clean.message : JSON.stringify(clean.message === undefined ? "" : clean.message);
       r = await fetch("https://ntfy.sh/" + clean.topic, { method: "POST", headers: h, body: msg });
     }
