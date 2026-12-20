@@ -703,6 +703,7 @@ input[type=date],#cash{
     <div class="box"><h3>時段管理（封鎖的時段，客人頁會劃掉）</h3>
       <div class="ops" style="margin-bottom:10px;flex-wrap:wrap">
         <button class="mini" id="holidayNoticeBtn" type="button">📢 公告今日公休</button>
+        <button class="mini" id="busyNoticeBtn" type="button">⏳ 公告目前忙碌</button>
         <button class="mini" id="pauseBtn" type="button">▶ 恢復線上接單</button>
         <button class="mini" id="orphanBtn" type="button">🧹 開放沒有訂單的時段</button>
       </div><p class="note" id="noticeModeStatus">選擇公告後，客人端會同步顯示；恢復接單即可關閉公告。</p>
@@ -1307,9 +1308,8 @@ function smFresh(){
   if(sm.d!==t){sm.d=t;sm.r={};sm.del=[];smSave()}
   if(!Array.isArray(sm.s))sm.s=[];
   if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
-  /* 舊版「忙碌中」狀態等同照常營業；載入舊資料時取消暫停，避免誤公告公休。 */
-  if(sm.noticeMode==="busy"){sm.p=false;sm.noticeMode="holiday";sm.pt=Date.now();smSave()}
-  if(sm.noticeMode!=="holiday")sm.noticeMode="holiday";
+  /* 保留忙碌、公休兩種暫停公告模式；其他舊值回復一般模式。 */
+  if(sm.noticeMode!=="holiday"&&sm.noticeMode!=="busy")sm.noticeMode="holiday";
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
 let smObservedDate=ymd(Date.now());
@@ -1375,7 +1375,8 @@ function renderSlotMgr(){
   box.innerHTML=`<div class="sm-hours">${hb}</div><div class="sm-grid">${chips}</div>`;
   $("pauseBtn").textContent=sm.p?"▶ 恢復線上接單（目前暫停中）":"▶ 恢復線上接單";
   $("holidayNoticeBtn").textContent=(sm.p&&sm.noticeMode==="holiday"?"✓ ":"")+"📢 公告今日公休";
-  $("noticeModeStatus").textContent=sm.p?"目前公告：今日公休，客人端同步顯示。":"目前公告：今日有營業，客人端同步顯示。";
+  $("busyNoticeBtn").textContent=(sm.p&&sm.noticeMode==="busy"?"✓ ":"")+"⏳ 公告目前忙碌";
+  $("noticeModeStatus").textContent=sm.p?(sm.noticeMode==="busy"?"目前公告：忙碌中，暫停線上接單，客人端同步顯示。":"目前公告：今日公休，客人端同步顯示。"):"目前公告：今日有營業，客人端同步顯示。";
 }
 $("slotmgr").addEventListener("click",e=>{
   const h=e.target.closest("button[data-h]");if(h){smHour=+h.dataset.h;renderSlotMgr();return}
@@ -1398,7 +1399,7 @@ $("orphanBtn").addEventListener("click",()=>{
   list.forEach(x=>{sm.r[x[1]]=x[0];delete slotMapPOS[x[1]];postSlotFree(x[1]);freedSent.add(x[1])});
   smSave();renderSlotMgr();publishStock();toast("已開放 "+list.length+" 個時段");
 });
-function setNoticeMode(){smFresh();sm.p=true;sm.noticeMode="holiday";sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast("已發布今日公休公告")}
+function setNoticeMode(mode){smFresh();sm.p=true;sm.noticeMode=mode==="busy"?"busy":"holiday";sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast(sm.noticeMode==="busy"?"已發布忙碌中公告":"已發布今日公休公告")}
 /* ===== 列印訂單（80mm／58mm 感熱紙；用瀏覽器列印，裝置設好預設印表機即可） ===== */
 let printW=(()=>{try{return localStorage.getItem("pos2_pw")==="58"?58:80}catch(e){return 80}})();
 let autoPrint=(()=>{try{return localStorage.getItem("pos2_autoprint")==="1"}catch(e){return false}})();
@@ -1456,7 +1457,8 @@ $("shareGo").addEventListener("click",()=>{const url=$("shareUrl").value;
   else copyText(url).then(()=>toast("已複製點餐連結")).catch(()=>toast("請長按網址手動複製"))});
 $("shareCopy").addEventListener("click",()=>copyText($("shareUrl").value).then(()=>toast("已複製點餐連結")).catch(()=>toast("請長按網址手動複製")));
 $("sharePreview").addEventListener("click",()=>window.open($("shareUrl").value,"_blank"));
-$("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode());
+$("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode("holiday"));
+$("busyNoticeBtn").addEventListener("click",()=>setNoticeMode("busy"));
 $("pauseBtn").addEventListener("click",()=>{smFresh();sm.p=false;sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast("已恢復線上接單，客人端公告已關閉")});
 
 /* ---------- 售完同步（送到客人頁） ---------- */
@@ -1492,7 +1494,7 @@ function ntfyPost(topic,title,obj,extra){
 let noticeFails=0,noticeRetryT=null;
 function publishNotice(copies){
   smFresh();
-  const n={v:2,p:!!sm.p,m:sm.p?"holiday":"open",pt:sm.pt||0,t:Date.now()};
+  const n={v:2,p:!!sm.p,m:sm.p?(sm.noticeMode==="busy"?"busy":"holiday"):"open",pt:sm.pt||0,t:Date.now()};
   ntfyPost(NOTICE_TOPIC,"公告狀態",n).then(r=>{
     if(r.ok){noticeFails=0;if(copies)toast("✅ 公告已送到客人端頻道");return}
     noticeFails++;clearTimeout(noticeRetryT);if(copies&&noticeFails===1)toast("⚠️ 公告送出失敗（"+(r.status?"回應 "+r.status:"網路不通")+"），自動重試中");
@@ -1514,7 +1516,7 @@ function publishStock(force){
   const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,gl,m]);
   if(!force&&sig===lastStockSig)return;
   lastStockSig=sig;
-  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.p?"holiday":"open",pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
+  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.p?(sm.noticeMode==="busy"?"busy":"holiday"):"open",pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
     if(r.ok){stockFails=0;return}
     lastStockSig="";stockFails++;
     if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),10000*stockFails)}
@@ -1528,7 +1530,7 @@ function pollPauseSync(){
     let best=null;
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
     smFresh();
-    if(best&&best.pt>(sm.pt||0)){sm.p=best.m==="busy"?false:!!best.p;sm.noticeMode="holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
+    if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
   }).catch(()=>{});
 }
 
