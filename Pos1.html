@@ -1085,7 +1085,8 @@ h2{
   position:relative!important;margin:0!important;color:#f0ede5!important;
   font-size:15px!important;font-weight:600!important;line-height:1.9!important;letter-spacing:.025em!important;
 }
-.pause-notice .pause-thanks{
+.pause-notice .pause-manager-note{margin:14px auto 0;padding:12px 14px;max-width:100%;box-sizing:border-box;border:1px solid rgba(215,189,131,.55);border-radius:12px;background:rgba(215,189,131,.10);color:inherit;font-size:16px;font-weight:700;line-height:1.65;white-space:pre-wrap;text-align:left}.pause-manager-note[hidden]{display:none}
+.pause-thanks{
   position:relative!important;margin:10px 0 0!important;color:#aaa69a!important;
   font-size:13px!important;line-height:1.9!important;letter-spacing:.015em!important;
 }
@@ -1136,6 +1137,7 @@ h2{
     <div class="pause-rule" aria-hidden="true"></div>
     <p class="pause-copy" id="pauseCopy">今天店休，暫不提供現場及線上接單。</p>
     <p class="pause-thanks" id="pauseThanks">感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。</p>
+    <p class="pause-manager-note" id="pauseManagerNote" hidden></p>
     <div class="pause-brand">台灣第一家鹽酥雞 <b>・</b> 30年老店</div>
     <a class="pause-contact" href="https://www.facebook.com/share/18uM4DJSed/?mibextid=wwXIfr" target="_blank" rel="noopener">有任何問題，歡迎私訊粉絲專頁 <span>↗</span></a>
   </section>
@@ -1957,7 +1959,10 @@ var slotMap = {}, blockedSlots = [];
 var pauseNoticeDismissed = false;
 var currentNoticeMode = "holiday";
 var lastPauseMode = "";
+var currentManagerNote = "";
 function updatePauseNotice() {
+  var managerEl = document.getElementById("pauseManagerNote");
+  if (managerEl) { managerEl.textContent = currentManagerNote; managerEl.hidden = !currentManagerNote; }
   var notice = document.getElementById("pauseNotice");
   var title = document.getElementById("pauseTitle"), copy = document.getElementById("pauseCopy"), thanks = document.getElementById("pauseThanks");
   var closed = isClosedHours();
@@ -2227,7 +2232,13 @@ function pollNotice() {   /* 公休／忙碌公告：直接讀公告專用頻道
       if (!best) return;
       noticeSeen = true;
       var np = !!best.p, nm = best.m === "busy" ? "busy" : "holiday";
-      if (np === paused && nm === currentNoticeMode) return;
+      var nextNote = typeof best.note === "string" ? best.note.trim() : "";
+      var noteChanged = nextNote !== currentManagerNote;
+      currentManagerNote = nextNote;
+      if (np === paused && nm === currentNoticeMode) {
+        if (noteChanged) updatePauseNotice();
+        return;
+      }
       if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
       paused = np; currentNoticeMode = nm;
       updatePauseNotice(); renderTimePick();
