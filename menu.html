@@ -247,7 +247,6 @@ html{background:#164B43}
 .sn-msg.out{opacity:0}
 .sn-hours{display:inline-block;margin:12px 0 0;padding:6px 16px;font-weight:700;border:2px solid var(--gold);border-radius:999px}
 .sn-hours[hidden],.sn-sub[hidden],.sn-contact[hidden]{display:none}
-.sn-manager-note{margin:14px 0 0;padding:12px 14px;border:1px solid rgba(191,157,94,.55);border-radius:12px;background:rgba(191,157,94,.10);color:inherit;font-size:16px;font-weight:700;line-height:1.65;white-space:pre-wrap;text-align:left}.sn-manager-note[hidden]{display:none}
 .sn-sub{margin:12px 0 0;color:var(--muted);font-size:14px;line-height:1.8}
 .sn-contact{display:inline-block;margin:12px 0 0;padding:9px 16px;border:1.5px solid var(--gold);border-radius:999px;color:var(--accent);font-size:13px;font-weight:700;text-decoration:none}
 .sn-go{display:block;width:100%;min-height:54px;margin:18px 0 0;padding:0 16px;border:0;border-radius:999px;background:var(--gold);color:#211A16;font:inherit;font-size:19px;font-weight:900;letter-spacing:.08em;cursor:pointer;-webkit-tap-highlight-color:transparent}
@@ -275,7 +274,6 @@ html{background:#164B43}
       <p class="sn-msg" id="snMsg" aria-live="polite"></p>
       <div class="sn-hours" id="snHours">🕕 營業時間 18:00–23:00</div>
       <p class="sn-sub" id="snSub" hidden>感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。</p>
-      <p class="sn-manager-note" id="snManagerNote" hidden></p>
       <a class="sn-contact" id="snContact" href="#" target="_blank" rel="noopener noreferrer" hidden>有任何問題，歡迎私訊粉絲專頁 ↗</a>
       <button type="button" class="sn-go" id="snGo">開始算看看</button>
     </div>
@@ -870,9 +868,6 @@ function applyShopNotice(d) {
   var firstApply = !shopNoticeReady;
   shopNoticeReady = true;
   lastShopData = d || null;   /* 記住 POS 最新狀態，供時段切換時重新判斷 */
-  var managerNote = d && typeof d.note === "string" ? d.note.trim() : "";
-  $sn("snManagerNote").textContent = managerNote;
-  $sn("snManagerNote").hidden = !managerNote;
   /* 23:00 起及隔日 15:00 前強制已打烊；15:00–22:59 才依 POS 公告。 */
   var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
   var closedHours = mins >= 23 * 60 || mins < 15 * 60;
@@ -928,7 +923,7 @@ function pollNotice() {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
       var first = !noticeTried; noticeTried = true;
-      if (best) { noticeSeen = true; applyShopNotice({ paused: !!best.p, noticeMode: best.m, note: best.note || "" }); }
+      if (best) { noticeSeen = true; applyShopNotice({ paused: !!best.p, noticeMode: best.m }); }
       else if (first) pollStock();            /* 公告頻道沒有資料（超過 12 小時）：改用菜單頻道裡的舊狀態 */
     })
     .catch(function () { var first = !noticeTried; noticeTried = true; if (first) pollStock(); });

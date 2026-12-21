@@ -707,15 +707,6 @@ input[type=date],#cash{
         <button class="mini" id="pauseBtn" type="button">▶ 恢復線上接單</button>
         <button class="mini" id="orphanBtn" type="button">🧹 開放沒有訂單的時段</button>
       </div><p class="note" id="noticeModeStatus">選擇公告後，客人端會同步顯示；恢復接單即可關閉公告。</p>
-      <div class="box" style="margin:10px 0;padding:12px">
-        <h3 style="margin-top:0">✍️ 管理者公告留言</h3>
-        <textarea id="managerNoticeInput" maxlength="300" rows="3" placeholder="輸入要讓 POS1 與 Menu 同步顯示的留言（最多 300 字）" style="width:100%;box-sizing:border-box"></textarea>
-        <div class="ops" style="margin-top:8px">
-          <button class="mini" id="managerNoticePublish" type="button">發布留言</button>
-          <button class="mini" id="managerNoticeClear" type="button">清除留言</button>
-        </div>
-        <p class="note" id="managerNoticeStatus">留言會同步顯示在 POS1 與 Menu，不會改變營業公告狀態。</p>
-      </div>
       <div id="slotmgr"></div>
       <p class="note">點「空」的時段＝封鎖（現場客人多、休息時用），再點一次解除。點有 📦 的時段＝開放給其他客人預約（訂單會保留，例如客人不來了）。</p>
       <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版</p></div></section>
@@ -1468,19 +1459,6 @@ $("shareCopy").addEventListener("click",()=>copyText($("shareUrl").value).then((
 $("sharePreview").addEventListener("click",()=>window.open($("shareUrl").value,"_blank"));
 $("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode("holiday"));
 $("busyNoticeBtn").addEventListener("click",()=>setNoticeMode("busy"));
-$("managerNoticeInput").value=managerNotice;
-$("managerNoticePublish").addEventListener("click",()=>{
-  managerNotice=$("managerNoticeInput").value.trim();
-  try{localStorage.setItem("pos_manager_notice",managerNotice)}catch(e){}
-  smFresh();sm.pt=Date.now();smSave();publishNotice(true);
-  $("managerNoticeStatus").textContent=managerNotice?"留言已發布，POS1 與 Menu 將同步更新。":"留言已清空，POS1 與 Menu 將同步清除。";
-});
-$("managerNoticeClear").addEventListener("click",()=>{
-  managerNotice="";$("managerNoticeInput").value="";
-  try{localStorage.removeItem("pos_manager_notice")}catch(e){}
-  smFresh();sm.pt=Date.now();smSave();publishNotice(true);
-  $("managerNoticeStatus").textContent="已送出清除指令，POS1 與 Menu 將同步清除留言。";
-});
 $("pauseBtn").addEventListener("click",()=>{smFresh();sm.p=false;sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast("已恢復線上接單，客人端公告已關閉")});
 
 /* ---------- 售完同步（送到客人頁） ---------- */
@@ -1514,11 +1492,9 @@ function ntfyPost(topic,title,obj,extra){
 }
 /* 公告狀態：獨立一個極小的頻道（約 80 bytes），客人端只讀這個，不受菜單大小影響 */
 let noticeFails=0,noticeRetryT=null;
-let managerNotice="";
-try{managerNotice=localStorage.getItem("pos_manager_notice")||""}catch(e){}
 function publishNotice(copies){
   smFresh();
-  const n={v:2,p:!!sm.p,m:sm.p?(sm.noticeMode==="busy"?"busy":"holiday"):"open",pt:sm.pt||0,t:Date.now(),note:managerNotice};
+  const n={v:2,p:!!sm.p,m:sm.p?(sm.noticeMode==="busy"?"busy":"holiday"):"open",pt:sm.pt||0,t:Date.now()};
   ntfyPost(NOTICE_TOPIC,"公告狀態",n).then(r=>{
     if(r.ok){noticeFails=0;if(copies)toast("✅ 公告已送到客人端頻道");return}
     noticeFails++;clearTimeout(noticeRetryT);if(copies&&noticeFails===1)toast("⚠️ 公告送出失敗（"+(r.status?"回應 "+r.status:"網路不通")+"），自動重試中");
