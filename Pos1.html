@@ -1995,7 +1995,7 @@ function applyBooked(d) {                       /* 店家手動狀態：封鎖�
   var wasPaused = paused;
   var previousNoticeMode = currentNoticeMode;
   if (!noticeSeen) paused = !!(d && d.paused);   /* 公告頻道有資料後，暫停狀態以公告頻道為準，菜單頻道的舊狀態不再覆蓋 */
-  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : "holiday");
+  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : (d && d.noticeMode === "open" ? "open" : "holiday"));
   if (wasPaused !== paused || nextNoticeMode !== previousNoticeMode) pauseNoticeDismissed = false;
   currentNoticeMode = nextNoticeMode;
   blockedSlots = d && Array.isArray(d.blocked) ? d.blocked.slice() : [];
@@ -2226,7 +2226,7 @@ function pollNotice() {   /* 公休／忙碌公告：直接讀公告專用頻道
       });
       if (!best) return;
       noticeSeen = true;
-      var np = !!best.p, nm = best.m === "busy" ? "busy" : "holiday";
+      var np = !!best.p, nm = best.m === "busy" ? "busy" : (best.m === "open" ? "open" : "holiday");
       if (np === paused && nm === currentNoticeMode) return;
       if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
       paused = np; currentNoticeMode = nm;

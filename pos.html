@@ -1309,7 +1309,7 @@ function smFresh(){
   if(!Array.isArray(sm.s))sm.s=[];
   if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
   /* 保留忙碌、公休兩種暫停公告模式；其他舊值回復一般模式。 */
-  if(sm.noticeMode!=="holiday"&&sm.noticeMode!=="busy")sm.noticeMode="holiday";
+  if(sm.noticeMode!=="holiday"&&sm.noticeMode!=="busy"&&sm.noticeMode!=="open")sm.noticeMode="open";
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
 let smObservedDate=ymd(Date.now());
@@ -1399,7 +1399,7 @@ $("orphanBtn").addEventListener("click",()=>{
   list.forEach(x=>{sm.r[x[1]]=x[0];delete slotMapPOS[x[1]];postSlotFree(x[1]);freedSent.add(x[1])});
   smSave();renderSlotMgr();publishStock();toast("已開放 "+list.length+" 個時段");
 });
-function setNoticeMode(mode){smFresh();sm.p=true;sm.noticeMode=mode==="busy"?"busy":"holiday";sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast(sm.noticeMode==="busy"?"已發布忙碌中公告":"已發布今日公休公告")}
+function setNoticeMode(mode){smFresh();if(mode==="open"){sm.p=false;sm.noticeMode="open"}else{sm.p=true;sm.noticeMode=mode==="busy"?"busy":"holiday"}sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast(sm.noticeMode==="open"?"已恢復營業公告":sm.noticeMode==="busy"?"已發布忙碌中公告":"已發布今日公休公告")}
 /* ===== 列印訂單（80mm／58mm 感熱紙；用瀏覽器列印，裝置設好預設印表機即可） ===== */
 let printW=(()=>{try{return localStorage.getItem("pos2_pw")==="58"?58:80}catch(e){return 80}})();
 let autoPrint=(()=>{try{return localStorage.getItem("pos2_autoprint")==="1"}catch(e){return false}})();
@@ -1459,7 +1459,7 @@ $("shareCopy").addEventListener("click",()=>copyText($("shareUrl").value).then((
 $("sharePreview").addEventListener("click",()=>window.open($("shareUrl").value,"_blank"));
 $("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode("holiday"));
 $("busyNoticeBtn").addEventListener("click",()=>setNoticeMode("busy"));
-$("pauseBtn").addEventListener("click",()=>{smFresh();sm.p=false;sm.pt=Date.now();smSave();renderSlotMgr();publishStock(true);publishNotice(true);toast("已恢復線上接單，客人端公告已關閉")});
+$("pauseBtn").addEventListener("click",()=>setNoticeMode("open"));
 
 /* ---------- 售完同步（送到客人頁） ---------- */
 const STOCK_TOPIC="salt-stock-h8ppt9tbymvyced3";
@@ -1530,7 +1530,7 @@ function pollPauseSync(){
     let best=null;
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
     smFresh();
-    if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
+    if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":best.m==="open"?"open":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
   }).catch(()=>{});
 }
 
