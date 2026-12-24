@@ -868,11 +868,12 @@ function applyShopNotice(d) {
   var firstApply = !shopNoticeReady;
   shopNoticeReady = true;
   lastShopData = d || null;   /* 記住 POS 最新狀態，供時段切換時重新判斷 */
-  /* 23:00 起及隔日 15:00 前強制已打烊；15:00–22:59 才依 POS 公告。 */
+  /* 23:00 起及隔日 15:00 前強制已打烊；15:00–22:59 才依 POS 公告。1224-b：手動已打烊就算在營業時間也要顯示，隔天 15:00 過期自動恢復。 */
   var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
   var closedHours = mins >= 23 * 60 || mins < 15 * 60;
-  var holiday = !closedHours && !!(d && d.paused && d.noticeMode !== "busy");
-  var next = closedHours ? "closed" : (holiday ? "holiday" : "open");
+  var manualClosed = !!(d && d.paused && d.noticeMode === "closed" && d.pt && Date.now() < (function (pt) { var e = new Date(pt); e.setDate(e.getDate() + 1); e.setHours(15, 0, 0, 0); return e.getTime(); })(d.pt));
+  var holiday = !closedHours && !manualClosed && !!(d && d.paused && d.noticeMode !== "busy" && d.noticeMode !== "closed");
+  var next = manualClosed ? "closed" : (closedHours ? "closed" : (holiday ? "holiday" : "open"));
   var changed = next !== shopState;
   shopState = next;
   $sn("snCard").setAttribute("data-mode", next);
@@ -923,7 +924,7 @@ function pollNotice() {
         try { var m = JSON.parse(l); if (m.event !== "message") return; var d = JSON.parse(m.message); if (d && typeof d.pt === "number" && (!best || d.pt >= best.pt)) best = d; } catch (e) {}
       });
       var first = !noticeTried; noticeTried = true;
-      if (best) { noticeSeen = true; applyShopNotice({ paused: !!best.p, noticeMode: best.m }); }
+      if (best) { noticeSeen = true; applyShopNotice({ paused: !!best.p, noticeMode: best.m, pt: best.pt }); }
       else if (first) pollStock();            /* 公告頻道沒有資料（超過 12 小時）：改用菜單頻道裡的舊狀態 */
     })
     .catch(function () { var first = !noticeTried; noticeTried = true; if (first) pollStock(); });

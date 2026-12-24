@@ -1321,7 +1321,7 @@ var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","ica
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
 var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 var ORDER_SERVER = RELAY;
-var POS_VERSION = "1220-c";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
+var POS_VERSION = "1224-b";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（和餐點計算機同一條） */
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
@@ -1649,7 +1649,7 @@ function postToShop(title, message) {
   function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function attempt(n) {                       /* 限速(429)、伺服器忙(5xx)會退避重送；網路瞬斷只重送 1 次，避免訂單重複 */
     var ctl = window.AbortController ? new AbortController() : null;
-    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 30000);   /* 1224-a：Relay 冷啟動＋ntfy 慢時 10 秒不夠，改 30 秒才斷 */
     return fetch(ORDER_SERVER, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=UTF-8" },
@@ -1696,13 +1696,16 @@ function buildOrderText(code, ver) {
   return { title: title, message: msg };
 }
 function sendOrder() {
+  applyClosedExpiry();
   if (sending || paidClaimed || !ORDER_TOPIC) return;
   if (isClosedHours()) { setSendMsg("我們已打烊！15:00開放預訂！", "err"); return; }
   if (paused) { setSendMsg("目前暫停線上接單，請稍後再試，或直接到現場點餐", "err"); return; }
   var t0 = document.getElementById("custTime").value;
   if (!t0) { sendOrderNow(); return; }
   sending = true; setSendMsg("確認時段中…", "");
-  Promise.all([pollStock(), pollSlots()]).then(function () {
+  var preCheck = Promise.all([pollStock(), pollSlots()]);
+  var preTimeout = new Promise(function (res) { setTimeout(res, 8000); });   /* 1224-a：確認時段最多等 8 秒，逾時照樣送單，不卡住 */
+  Promise.race([preCheck, preTimeout]).then(function () {
     sending = false;
     if (paused) { setSendMsg("目前暫停線上接單，請稍後再試，或直接到現場點餐", "err"); return; }
     if (!document.getElementById("custTime").value) return;      /* 時段剛被別人訂走：applyBooked 已清除並顯示訊息 */
@@ -1741,7 +1744,8 @@ function sendOrderNow() {
     showDone(code, ver);
   }).catch(function (e) {
     var st = e && e.status;
-    setSendMsg(st === 429 ? "通知服務目前太多人使用（429），請等 10 秒後再按一次" : (e && e.ambiguous) ? "送出結果不明，單號 " + code + " 可能已經送出去了，請先問店家確認，不要馬上重按；確認沒收到再按一次" : st ? "送出失敗（伺服器回應 " + st + "），請再按一次；仍失敗請直接到現場點餐" : "送出失敗，請確認網路後再試一次", "err");
+    if (e && e.ambiguous) { currentCode = code; version = ver; /* 1224-a：結果不明先記住單號（不記 lastSig），再送會是修改單，不會變兩張新單 */ }
+    setSendMsg(st === 429 ? "通知服務目前太多人使用（429），請等 10 秒後再按一次" : (e && e.ambiguous) ? "送出結果不明，單號 " + code + " 可能已經送出去了，請先問店家確認，不要馬上重按；確認沒收到再按一次（已幫你記住單號，再送不會變兩張單）" : st ? "送出失敗（伺服器回應 " + st + "），請再按一次；仍失敗請直接到現場點餐" : "送出失敗，請確認網路後再試一次", "err");
   }).then(function () {
     btn.disabled = false;
     sending = false;
@@ -1921,8 +1925,10 @@ function slotTaken(v) {
 function renderTimePick() {
   var box = document.getElementById("timePick"), cur = document.getElementById("custTime").value;
   var slots = slotList();
+  applyClosedExpiry();
+  if (paused && currentNoticeMode === "closed") { box.innerHTML = '<p class="tp-closed">我們已打烊！15:00開放預訂！</p>'; return; }   /* 1224-b：手動已打烊 */
+  if (paused) { box.innerHTML = '<p class="tp-closed">目前暫停線上接單，請稍後再試，或直接到現場點餐</p>'; return; }   /* 1224-a：暫停優先於打烊顯示 */
   if (isClosedHours()) { box.innerHTML = '<p class="tp-closed">我們已打烊！15:00開放預訂！</p>'; return; }
-  if (paused) { box.innerHTML = '<p class="tp-closed">目前暫停線上接單，請稍後再試，或直接到現場點餐</p>'; return; }
   if (!slots.length) { box.innerHTML = '<p class="tp-closed">今天營業時間已結束，請明天再訂</p>'; return; }
   var hours = [], i;
   for (i = 0; i < slots.length; i++) { var hh = Math.floor(slots[i] / 60); if (hours.indexOf(hh) < 0) hours.push(hh); }
@@ -1956,29 +1962,40 @@ function buildTimeOptions() {
 var slotMap = {}, blockedSlots = [];
 var pauseNoticeDismissed = false;
 var currentNoticeMode = "holiday";
+/* 1224-b：手動已打烊的有效期。按下的那天算起，到隔天 15:00 自動過期、恢復營業；避免昨天提早打烊，隔天 15:00 還一直打烊。 */
+function closedExpiryMs(pt) { var d = new Date(pt); d.setDate(d.getDate() + 1); d.setHours(15, 0, 0, 0); return d.getTime(); }
+function manualClosedExpired() { return paused && currentNoticeMode === "closed" && lastNoticePt && Date.now() >= closedExpiryMs(lastNoticePt); }
+function applyClosedExpiry() { if (manualClosedExpired()) { paused = false; currentNoticeMode = "open"; } }
+
 var lastPauseMode = "";
 function updatePauseNotice() {
   var notice = document.getElementById("pauseNotice");
   var title = document.getElementById("pauseTitle"), copy = document.getElementById("pauseCopy"), thanks = document.getElementById("pauseThanks");
+  applyClosedExpiry();   /* 手動已打烊到期了就當作沒暫停，15:00 自動恢復 */
   var closed = isClosedHours();
-  var mode = closed ? "closed" : (!paused ? "open" : (currentNoticeMode === "busy" ? "busy" : "holiday"));
+  /* 1224-b：店家手動暫停（忙碌／公休／已打烊）優先於打烊時段顯示。半夜在 pos 按忙碌或已打烊，Pos1 不再只顯示自動打烊。 */
+  var mode = paused ? (currentNoticeMode === "busy" ? "busy" : (currentNoticeMode === "closed" ? "closed" : "holiday")) : (closed ? "closed" : "open");
   if (mode !== lastPauseMode) { pauseNoticeDismissed = false; lastPauseMode = mode; }   /* 狀態切換才重跳公告，同狀態不打斷客人 */
-  if (closed) {
+  if (paused && currentNoticeMode === "closed") {
     if (title) { title.textContent = "已打烊"; title.style.fontSize = "30px"; title.style.letterSpacing = ".12em"; }
     if (copy) copy.textContent = "我們已經打烊了，謝謝您的支持，明天 18:00 再見！";
     if (thanks) thanks.textContent = "營業時間 18:00–23:00，期待明天再為您服務！";
-  } else if (!paused) {
-    if (title) { title.textContent = "今日有營業"; title.style.fontSize = "30px"; title.style.letterSpacing = ".12em"; }
-    if (copy) copy.textContent = "今日正常營業，歡迎到店選購！";
-    if (thanks) thanks.textContent = "營業時間 18:00–23:00，感謝大家一直以來的支持！";
-  } else if (currentNoticeMode === "busy") {
+  } else if (paused && currentNoticeMode === "busy") {
     if (title) { title.textContent = "目前忙碌，暫停線上接單"; title.style.fontSize = "23px"; title.style.letterSpacing = ".06em"; }
     if (copy) copy.textContent = "目前現場訂單較多，為了確保每一份餐點的品質，暫時停止接受線上訂單。";
     if (thanks) thanks.textContent = "造成不便，敬請見諒！待忙碌情況緩解後，將儘快重新開放。感謝您的體諒與支持！";
-  } else {
+  } else if (paused) {
     if (title) { title.textContent = "今日公休"; title.style.fontSize = "30px"; title.style.letterSpacing = ".16em"; }
     if (copy) copy.textContent = "今天店休，暫不提供現場及線上接單。";
     if (thanks) thanks.innerHTML = "感謝您的支持與體諒，造成不便敬請見諒！<br>期待下次再為您準備熱騰騰的美味。";
+  } else if (closed) {
+    if (title) { title.textContent = "已打烊"; title.style.fontSize = "30px"; title.style.letterSpacing = ".12em"; }
+    if (copy) copy.textContent = "我們已經打烊了，謝謝您的支持，明天 18:00 再見！";
+    if (thanks) thanks.textContent = "營業時間 18:00–23:00，期待明天再為您服務！";
+  } else {
+    if (title) { title.textContent = "今日有營業"; title.style.fontSize = "30px"; title.style.letterSpacing = ".12em"; }
+    if (copy) copy.textContent = "今日正常營業，歡迎到店選購！";
+    if (thanks) thanks.textContent = "營業時間 18:00–23:00，感謝大家一直以來的支持！";
   }
   if (pauseCloseButton) {
     var label = mode === "closed" ? "關閉已打烊公告" : (!paused ? "關閉今日營業公告" : (currentNoticeMode === "busy" ? "關閉暫停線上接單公告" : "關閉今日公休公告"));
@@ -1994,8 +2011,9 @@ if (pauseCloseButton) pauseCloseButton.addEventListener("click", function () {
 function applyBooked(d) {                       /* 店家手動狀態：封鎖與暫停跨日保留，直到店家手動解除 */
   var wasPaused = paused;
   var previousNoticeMode = currentNoticeMode;
-  if (!noticeSeen) paused = !!(d && d.paused);   /* 公告頻道有資料後，暫停狀態以公告頻道為準，菜單頻道的舊狀態不再覆蓋 */
-  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : (d && d.noticeMode === "open" ? "open" : "holiday"));
+  if (!noticeSeen) paused = !!(d && d.paused);
+  if (d && typeof d.pt === "number" && d.pt > lastNoticePt) lastNoticePt = d.pt;   /* 1224-b：菜單頻道帶回來的 pt 也要記住，才能判斷手動已打烊有沒有過期 */   /* 公告頻道有資料後，暫停狀態以公告頻道為準，菜單頻道的舊狀態不再覆蓋 */
+  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : (d && d.noticeMode === "closed" ? "closed" : (d && d.noticeMode === "open" ? "open" : "holiday")));
   if (wasPaused !== paused || nextNoticeMode !== previousNoticeMode) pauseNoticeDismissed = false;
   currentNoticeMode = nextNoticeMode;
   blockedSlots = d && Array.isArray(d.blocked) ? d.blocked.slice() : [];
@@ -2214,7 +2232,7 @@ function pollStock() {
     .catch(function () {});
 }
 pollStock();
-var noticeSeen = false;
+var noticeSeen = false, lastNoticePt = 0;   /* 1224-a：記住公告最後操作時間 pt，同狀態重送也要重跳公告 */
 function pollNotice() {   /* 公休／忙碌公告：直接讀公告專用頻道（以最後操作時間 pt 最新者為準），不再只靠菜單頻道帶回來 */
   if (!window.fetch) return Promise.resolve();
   return fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
@@ -2226,9 +2244,11 @@ function pollNotice() {   /* 公休／忙碌公告：直接讀公告專用頻道
       });
       if (!best) return;
       noticeSeen = true;
-      var np = !!best.p, nm = best.m === "busy" ? "busy" : (best.m === "open" ? "open" : "holiday");
-      if (np === paused && nm === currentNoticeMode) return;
-      if (nm !== currentNoticeMode || !np) pauseNoticeDismissed = false;
+      var np = !!best.p, nm = best.m === "busy" ? "busy" : (best.m === "closed" ? "closed" : (best.m === "open" ? "open" : "holiday"));
+      var ptChanged = typeof best.pt === "number" && best.pt > lastNoticePt;
+      if (ptChanged) lastNoticePt = best.pt;
+      if (np === paused && nm === currentNoticeMode && !ptChanged) return;
+      if (nm !== currentNoticeMode || !np || ptChanged) pauseNoticeDismissed = false;
       paused = np; currentNoticeMode = nm;
       updatePauseNotice(); renderTimePick();
     })
