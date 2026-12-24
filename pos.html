@@ -1310,12 +1310,17 @@ function smFresh(){
   if(!Array.isArray(sm.s))sm.s=[];
   if(typeof sm.p!=="boolean")sm.p=false;if(typeof sm.pt!=="number")sm.pt=0;
   /* 保留忙碌、公休兩種暫停公告模式；其他舊值回復一般模式。 */
-  if(sm.noticeMode!=="holiday"&&sm.noticeMode!=="busy"&&sm.noticeMode!=="closed"&&sm.noticeMode!=="open")sm.noticeMode="open"; /* 1224-b：已打烊也是合法模式 */
+  if(sm.noticeMode!=="holiday"&&sm.noticeMode!=="busy"&&sm.noticeMode!=="closed"&&sm.noticeMode!=="open"&&sm.noticeMode!=="force")sm.noticeMode="open"; /* 1224-b：已打烊也是合法模式 */
   if(!sm.r)sm.r={};if(!sm.del)sm.del=[];
 }
 /* 1224-b：手動已打烊到期自動恢復。按下的那天算起，到隔天 15:00 過期。 */
-function closedExpiryMs(pt){var d=new Date(pt);d.setDate(d.getDate()+1);d.setHours(15,0,0,0);return d.getTime()}
-function clearExpiredClosed(){smFresh();if(sm.p&&sm.noticeMode==="closed"&&Date.now()>=closedExpiryMs(sm.pt||0)){sm.p=false;sm.noticeMode="open";sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true);toast("已打烊已到 15:00，自動恢復營業公告")}}
+function closedExpiryMs(pt){var d=new Date(pt);d.setHours(15,0,0,0);if(d.getTime()<=pt)d.setDate(d.getDate()+1);return d.getTime()}
+/* 1224-d：force＝手動解除打烊。手動打烊／解除都維持到下一個 15:00，再回到依時間自動 */
+function autoClosed(){const d=new Date(),m=d.getHours()*60+d.getMinutes();return m>=23*60||m<15*60}
+function shownClosed(){return sm.p?sm.noticeMode==="closed":(sm.noticeMode!=="force"&&autoClosed())}
+function offMode(){return sm.noticeMode==="force"?"force":"open"}
+function toggleClosed(){smFresh();setNoticeMode(shownClosed()?(autoClosed()?"force":"open"):"closed")}
+function clearExpiredClosed(){smFresh();if((sm.p&&sm.noticeMode==="closed"||!sm.p&&sm.noticeMode==="force")&&Date.now()>=closedExpiryMs(sm.pt||0)){sm.p=false;sm.noticeMode="open";sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true);toast("已到 15:00，打烊公告恢復依時間自動")}else renderSlotMgr()}
 let smObservedDate=ymd(Date.now());
 function checkDailyRollover(){
   const today=ymd(Date.now());
@@ -1380,8 +1385,8 @@ function renderSlotMgr(){
   $("pauseBtn").textContent=sm.p?"▶ 恢復線上接單（目前暫停中）":"▶ 恢復線上接單";
   $("holidayNoticeBtn").textContent=(sm.p&&sm.noticeMode==="holiday"?"✓ ":"")+"📢 公告今日公休";
   $("busyNoticeBtn").textContent=(sm.p&&sm.noticeMode==="busy"?"✓ ":"")+"⏳ 公告目前忙碌";
-  $("closedNoticeBtn").textContent=(sm.p&&sm.noticeMode==="closed"?"✓ ":"")+"🌙 公告已打烊";
-  $("noticeModeStatus").textContent=sm.p?(sm.noticeMode==="busy"?"目前公告：忙碌中，暫停線上接單，客人端同步顯示。":sm.noticeMode==="closed"?"目前公告：已打烊，客人端同步顯示。隔天 15:00 自動恢復營業。":"目前公告：今日公休，客人端同步顯示。"):"目前公告：今日有營業，客人端同步顯示。";
+  $("closedNoticeBtn").textContent=shownClosed()?"☀️ 解除打烊（開放接單）":"🌙 公告已打烊";
+  $("noticeModeStatus").textContent=sm.p?(sm.noticeMode==="busy"?"目前公告：忙碌中，暫停線上接單，客人端同步顯示。":sm.noticeMode==="closed"?"目前公告：已打烊（手動），15:00 回到自動。":"目前公告：今日公休，客人端同步顯示。"):sm.noticeMode==="force"?"目前公告：有營業（手動解除打烊），15:00 回到自動。":autoClosed()?"目前公告：已打烊（依時間自動）。":"目前公告：今日有營業，客人端同步顯示。";
 }
 $("slotmgr").addEventListener("click",e=>{
   const h=e.target.closest("button[data-h]");if(h){smHour=+h.dataset.h;renderSlotMgr();return}
@@ -1404,7 +1409,7 @@ $("orphanBtn").addEventListener("click",()=>{
   list.forEach(x=>{sm.r[x[1]]=x[0];delete slotMapPOS[x[1]];postSlotFree(x[1]);freedSent.add(x[1])});
   smSave();renderSlotMgr();publishStock();toast("已開放 "+list.length+" 個時段");
 });
-function setNoticeMode(mode){smFresh();if(mode==="open"){sm.p=false;sm.noticeMode="open"}else{sm.p=true;sm.noticeMode=mode==="busy"?"busy":mode==="closed"?"closed":"holiday"}sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true); /* 1224-a：公告先送 */toast(sm.noticeMode==="open"?"已恢復營業公告":sm.noticeMode==="busy"?"已發布忙碌中公告":sm.noticeMode==="closed"?"已發布已打烊公告，隔天 15:00 自動恢復":"已發布今日公休公告")}
+function setNoticeMode(mode){smFresh();if(mode==="open"||mode==="force"){sm.p=false;sm.noticeMode=mode}else{sm.p=true;sm.noticeMode=mode==="busy"?"busy":mode==="closed"?"closed":"holiday"}sm.pt=Date.now();smSave();renderSlotMgr();publishNotice(true);publishStock(true); /* 1224-a：公告先送 */toast(sm.noticeMode==="force"?"已解除打烊，開放接單":sm.noticeMode==="open"?(autoClosed()?"已回到自動：目前是打烊時間":"已恢復營業公告"):sm.noticeMode==="busy"?"已發布忙碌中公告":sm.noticeMode==="closed"?"已發布已打烊公告":"已發布今日公休公告")}
 /* ===== 列印訂單（80mm／58mm 感熱紙；用瀏覽器列印，裝置設好預設印表機即可） ===== */
 let printW=(()=>{try{return localStorage.getItem("pos2_pw")==="58"?58:80}catch(e){return 80}})();
 let autoPrint=(()=>{try{return localStorage.getItem("pos2_autoprint")==="1"}catch(e){return false}})();
@@ -1464,7 +1469,7 @@ $("shareCopy").addEventListener("click",()=>copyText($("shareUrl").value).then((
 $("sharePreview").addEventListener("click",()=>window.open($("shareUrl").value,"_blank"));
 $("holidayNoticeBtn").addEventListener("click",()=>setNoticeMode("holiday"));
 $("busyNoticeBtn").addEventListener("click",()=>setNoticeMode("busy"));
-$("closedNoticeBtn").addEventListener("click",()=>setNoticeMode("closed"));
+$("closedNoticeBtn").addEventListener("click",toggleClosed);
 $("pauseBtn").addEventListener("click",()=>setNoticeMode("open"));
 
 /* ---------- 售完同步（送到客人頁） ---------- */
@@ -1500,7 +1505,7 @@ function ntfyPost(topic,title,obj,extra){
 let noticeFails=0,noticeRetryT=null;
 function publishNotice(copies){
   smFresh();
-  const n={v:2,p:!!sm.p,m:sm.p?(sm.noticeMode==="busy"?"busy":sm.noticeMode==="closed"?"closed":"holiday"):"open",pt:sm.pt||0,t:Date.now()};
+  const n={v:2,p:!!sm.p,m:sm.p?(sm.noticeMode==="busy"?"busy":sm.noticeMode==="closed"?"closed":"holiday"):offMode(),pt:sm.pt||0,t:Date.now()};
   ntfyPost(NOTICE_TOPIC,"公告狀態",n).then(r=>{
     if(r.ok){noticeFails=0;if(copies)toast("✅ 公告已送到客人端頻道");return}
     noticeFails++;clearTimeout(noticeRetryT);if(copies&&noticeFails===1)toast("⚠️ 公告送出失敗（"+(r.status?"回應 "+r.status:"網路不通")+"），自動重試中");
@@ -1522,7 +1527,7 @@ function publishStock(force){
   const sig=JSON.stringify([out,today,sm.s.slice().sort(),sm.p,gl,m]);
   if(!force&&sig===lastStockSig)return;
   lastStockSig=sig;
-  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.p?(sm.noticeMode==="busy"?"busy":sm.noticeMode==="closed"?"closed":"holiday"):"open",pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
+  ntfyPost(STOCK_TOPIC,"品項狀態",{out:out,blocked:sm.s,paused:sm.p,noticeMode:sm.p?(sm.noticeMode==="busy"?"busy":sm.noticeMode==="closed"?"closed":"holiday"):offMode(),pt:sm.pt||0,date:today,g:gl,m:m,t:Date.now()}).then(r=>{
     if(r.ok){stockFails=0;return}
     lastStockSig="";stockFails++;
     if(stockFails<=5){clearTimeout(stockRetryT);stockRetryT=setTimeout(()=>publishStock(true),10000*stockFails)}
@@ -1536,7 +1541,7 @@ function pollPauseSync(){
     let best=null;
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
     smFresh();
-    if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":best.m==="closed"?"closed":best.m==="open"?"open":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
+    if(best&&best.pt>(sm.pt||0)){sm.p=!!best.p;sm.noticeMode=best.m==="busy"?"busy":best.m==="closed"?"closed":best.m==="open"?"open":best.m==="force"?"force":"holiday";sm.pt=best.pt;smSave();renderSlotMgr();publishStock(true);toast("已同步其他裝置的公告狀態")}
   }).catch(()=>{});
 }
 

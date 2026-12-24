@@ -1321,7 +1321,7 @@ var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","ica
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
 var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 var ORDER_SERVER = RELAY;
-var POS_VERSION = "1224-b";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
+var POS_VERSION = "1224-d";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（和餐點計算機同一條） */
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
@@ -1908,6 +1908,7 @@ function todayStr() { var d = new Date(); return d.getFullYear() + "-" + ("0" + 
 function isPrepSlot(v) { return v === "18:00" || v === "18:05"; }
 function isClosedHours() {   /* 23:00–15:00 不在營業時間（和餐點計算機同一套規則，15:00 開放預訂） */
   var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
+  if (!paused && currentNoticeMode === "force" && lastNoticePt && Date.now() < closedExpiryMs(lastNoticePt)) return false;   /* 1224-d：店家手動解除打烊 */
   return mins >= 23 * 60 || mins < 15 * 60;
 }
 function slotList() {
@@ -1963,7 +1964,7 @@ var slotMap = {}, blockedSlots = [];
 var pauseNoticeDismissed = false;
 var currentNoticeMode = "holiday";
 /* 1224-b：手動已打烊的有效期。按下的那天算起，到隔天 15:00 自動過期、恢復營業；避免昨天提早打烊，隔天 15:00 還一直打烊。 */
-function closedExpiryMs(pt) { var d = new Date(pt); d.setDate(d.getDate() + 1); d.setHours(15, 0, 0, 0); return d.getTime(); }
+function closedExpiryMs(pt) { var d = new Date(pt); d.setHours(15, 0, 0, 0); if (d.getTime() <= pt) d.setDate(d.getDate() + 1); return d.getTime(); }
 function manualClosedExpired() { return paused && currentNoticeMode === "closed" && lastNoticePt && Date.now() >= closedExpiryMs(lastNoticePt); }
 function applyClosedExpiry() { if (manualClosedExpired()) { paused = false; currentNoticeMode = "open"; } }
 
@@ -2013,7 +2014,7 @@ function applyBooked(d) {                       /* 店家手動狀態：封鎖�
   var previousNoticeMode = currentNoticeMode;
   if (!noticeSeen) paused = !!(d && d.paused);
   if (d && typeof d.pt === "number" && d.pt > lastNoticePt) lastNoticePt = d.pt;   /* 1224-b：菜單頻道帶回來的 pt 也要記住，才能判斷手動已打烊有沒有過期 */   /* 公告頻道有資料後，暫停狀態以公告頻道為準，菜單頻道的舊狀態不再覆蓋 */
-  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : (d && d.noticeMode === "closed" ? "closed" : (d && d.noticeMode === "open" ? "open" : "holiday")));
+  var nextNoticeMode = noticeSeen ? currentNoticeMode : (d && d.noticeMode === "busy" ? "busy" : (d && d.noticeMode === "closed" ? "closed" : (d && d.noticeMode === "open" ? "open" : (d && d.noticeMode === "force" ? "force" : "holiday"))));
   if (wasPaused !== paused || nextNoticeMode !== previousNoticeMode) pauseNoticeDismissed = false;
   currentNoticeMode = nextNoticeMode;
   blockedSlots = d && Array.isArray(d.blocked) ? d.blocked.slice() : [];
@@ -2244,7 +2245,7 @@ function pollNotice() {   /* 公休／忙碌公告：直接讀公告專用頻道
       });
       if (!best) return;
       noticeSeen = true;
-      var np = !!best.p, nm = best.m === "busy" ? "busy" : (best.m === "closed" ? "closed" : (best.m === "open" ? "open" : "holiday"));
+      var np = !!best.p, nm = best.m === "busy" ? "busy" : (best.m === "closed" ? "closed" : (best.m === "open" ? "open" : (best.m === "force" ? "force" : "holiday")));
       var ptChanged = typeof best.pt === "number" && best.pt > lastNoticePt;
       if (ptChanged) lastNoticePt = best.pt;
       if (np === paused && nm === currentNoticeMode && !ptChanged) return;

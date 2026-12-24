@@ -892,8 +892,10 @@ function applyShopNotice(d) {
   lastShopData = d || null;   /* 記住 POS 最新狀態，供時段切換時重新判斷 */
   /* 1224-c：店家手動公告（忙碌／公休／已打烊）優先於打烊時段顯示，和點餐頁同一套；沒手動暫停時，23:00–15:00 強制已打烊，15:00–23:00 才依 POS 公告。手動已打烊隔天 15:00 過期自動恢復。 */
   var now = new Date(), mins = now.getHours() * 60 + now.getMinutes();
-  var closedHours = mins >= 23 * 60 || mins < 15 * 60;
-  var manualClosed = !!(d && d.paused && d.noticeMode === "closed" && d.pt && Date.now() < (function (pt) { var e = new Date(pt); e.setDate(e.getDate() + 1); e.setHours(15, 0, 0, 0); return e.getTime(); })(d.pt));
+  var exp = function (pt) { var e = new Date(pt); e.setHours(15, 0, 0, 0); if (e.getTime() <= pt) e.setDate(e.getDate() + 1); return e.getTime(); };
+  var forced = !!(d && !d.paused && d.noticeMode === "force" && d.pt && Date.now() < exp(d.pt));   /* 1224-d：店家手動解除打烊 */
+  var closedHours = !forced && (mins >= 23 * 60 || mins < 15 * 60);
+  var manualClosed = !!(d && d.paused && d.noticeMode === "closed" && d.pt && Date.now() < exp(d.pt));
   var busy = !!(d && d.paused && d.noticeMode === "busy");
   var holiday = !!(d && d.paused && d.noticeMode !== "busy" && d.noticeMode !== "closed");
   var next = manualClosed ? "closed" : (busy ? "busy" : (holiday ? "holiday" : (closedHours ? "closed" : "open")));
@@ -941,7 +943,7 @@ function applyShopNotice(d) {
   setTimeout(function () { if (!shopNoticeReady) applyShopNotice(null); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
 })();
 setInterval(function () { if (shopNoticeReady) applyShopNotice(lastShopData); }, 30000);   /* 每 30 秒檢查時間，15:00／23:00 自動切換公告（同狀態不會重跳） */
-var MENU_VERSION = "1224-c";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
+var MENU_VERSION = "1224-d";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false;
 /* 店家公告：只讀收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準） */
 function pollNotice() {
