@@ -604,6 +604,8 @@ body{
 .confirm-fb strong{color:#f2d58f!important}
 .confirm-fb p{color:#cbbd9d!important}
 .confirm-fb a{background:linear-gradient(135deg,#e9d18f,#b58d4b)!important;color:#1b150b!important;border:1px solid #f1dba2;border-radius:12px!important}
+.confirm-fb .speak{display:block;margin:10px auto 0;padding:8px 16px;font:inherit;font-size:14px;font-weight:700;cursor:pointer;background:transparent;color:#ead8a9;border:1px solid rgba(218,185,112,.45);border-radius:12px}
+.confirm-fb .speak[hidden]{display:none}
 .done-in button{background:linear-gradient(135deg,#f0d99b,#b88f4a)!important;color:#1b150b!important;border:1px solid #f1d99c!important;border-radius:13px!important}
 #pop{background:linear-gradient(135deg,#f0d99b,#b88f4a)!important;color:#1b150b!important;box-shadow:0 12px 32px rgba(0,0,0,.45),0 0 25px rgba(218,185,112,.18)!important}
 /* 可讀性、互動與小螢幕 */
@@ -1154,6 +1156,7 @@ h2{
 <strong>📩 訂單送出後，請再私訊粉絲專頁確認訂單！</strong>
 <p>請點擊下方按鈕前往粉絲專頁，按「傳送訊息」聯絡小編，確認訂單內容與取餐時間，避免漏單。</p>
 <a href="https://www.facebook.com/share/18uM4DJSed/?mibextid=wwXIfr" id="doneFbLink" rel="noopener" target="_blank">前往 Facebook 粉絲專頁私訊小編 ↗</a>
+<button class="speak" id="doneSpeak" type="button" hidden>🔊 再聽一次語音提醒</button>
 </div>
 <button id="doneOk" type="button">知道了</button>
 </div>
@@ -1321,7 +1324,7 @@ var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","ica
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
 var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 var ORDER_SERVER = RELAY;
-var POS_VERSION = "1224-d";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
+var POS_VERSION = "1224-e";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（和餐點計算機同一條） */
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
@@ -1696,6 +1699,7 @@ function buildOrderText(code, ver) {
   return { title: title, message: msg };
 }
 function sendOrder() {
+  voiceUnlock();
   applyClosedExpiry();
   if (sending || paidClaimed || !ORDER_TOPIC) return;
   if (isClosedHours()) { setSendMsg("我們已打烊！15:00開放預訂！", "err"); return; }
@@ -1751,6 +1755,40 @@ function sendOrderNow() {
     sending = false;
   });
 }
+/* 語音提醒：下單成功後，用國語提醒客人私訊粉絲專頁確認訂單（需要手機支援語音；靜音或不支援時只顯示文字，不影響下單） */
+var voiceOK = !!(window.speechSynthesis && window.SpeechSynthesisUtterance);
+function voiceUnlock() {
+  if (!voiceOK) return;
+  try { var u = new SpeechSynthesisUtterance(" "); u.volume = 0; window.speechSynthesis.speak(u); } catch (e) {}
+}
+function pickZhVoice() {
+  try {
+    var vs = window.speechSynthesis.getVoices() || [], i;
+    for (i = 0; i < vs.length; i++) if (/^zh[-_]TW/i.test(vs[i].lang)) return vs[i];
+    for (i = 0; i < vs.length; i++) if (/^zh/i.test(vs[i].lang)) return vs[i];
+  } catch (e) {}
+  return null;
+}
+function speakFb(updated) {
+  if (!voiceOK) return;
+  try {
+    var ss = window.speechSynthesis;
+    ss.cancel();
+    var u = new SpeechSynthesisUtterance(updated
+      ? "訂單已更新！請再點下方按鈕，私訊粉絲專頁，跟小編確認訂單內容和取餐時間喔！"
+      : "訂單已送出！請點下方按鈕，私訊粉絲專頁，跟小編確認訂單內容和取餐時間，才不會漏單喔！");
+    u.lang = "zh-TW"; u.rate = 0.95; u.volume = 1;
+    var v = pickZhVoice(); if (v) u.voice = v;
+    ss.speak(u);
+  } catch (e) {}
+}
+function stopSpeak() { try { if (voiceOK) window.speechSynthesis.cancel(); } catch (e) {} }
+if (voiceOK) { try { window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged = function () {}; } catch (e) {} }
+var doneSpeakBtn = document.getElementById("doneSpeak");
+if (doneSpeakBtn) {
+  doneSpeakBtn.hidden = !voiceOK;
+  doneSpeakBtn.addEventListener("click", function () { speakFb(version > 1); });
+}
 function showDone(code, ver, quiet) {
   var li = "";
   ALL.forEach(function (i) {
@@ -1766,9 +1804,10 @@ function showDone(code, ver, quiet) {
   renderDonePay();
   document.getElementById("done").classList.add("open");
   document.getElementById("doneOk").focus();
-  if (!quiet) celebrate(3, true);
+  if (!quiet) { celebrate(3, true); speakFb(ver > 1); }
 }
 function closeDone() {
+  stopSpeak();
   document.getElementById("done").classList.remove("open");
   var b = document.getElementById("sendBtn");
   if (b && b.focus) b.focus();
