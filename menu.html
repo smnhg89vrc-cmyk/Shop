@@ -256,12 +256,39 @@ html{background:#164B43}
 @keyframes snIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
 @media(max-width:390px){.sn{padding:16px}.sn-title{font-size:30px}.sn-msg{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.sn-card{animation:none}.sn-msg{transition:none}}
+/* ===== 「這不是線上點餐」提醒：營業公告關閉後跳出（沿用 .sn 版型） ===== */
+.cn-lead{margin:14px 0 0;font-size:17px;font-weight:700;line-height:1.7}
+.cn-warn{margin:12px 0 0;padding:10px 12px;border:1.5px solid var(--gold);border-radius:12px;background:rgba(127,127,127,.10);color:var(--accent);font-size:16px;font-weight:900;line-height:1.6}
+.cn-how{margin:14px 0 0;text-align:left;font-size:15px;line-height:1.8}
+.cn-how strong{display:block;text-align:center;margin-bottom:4px}
+.cn-how ol{margin:0;padding-left:1.6em}
+.cn-how a{color:var(--accent);font-weight:700}
 </style>
 </head>
 <body>
 
 <canvas id="fx" aria-hidden="true"></canvas>
 <div id="pop" role="status" aria-live="polite"></div>
+<div class="sn" id="calcNotice" role="alertdialog" aria-modal="true" aria-labelledby="cnTitle" hidden>
+<section class="sn-card" data-mode="calc">
+<div class="sn-band">
+<button type="button" class="sn-x" id="cnClose" aria-label="關閉提醒">×</button>
+<div class="sn-shop serif">台灣第一家鹽酥雞</div>
+<div class="sn-stamp serif">30年老店</div>
+</div>
+<div class="sn-body">
+<div class="sn-title serif" id="cnTitle" role="heading" aria-level="2">這裡不是線上點餐</div>
+<p class="cn-lead">本頁只有「菜單」和「金額計算機」，讓您先看品項、算算大概多少錢。</p>
+<p class="cn-warn">按「＋」「－」不會送出訂單，店家也收不到您選的內容。</p>
+<div class="cn-how"><strong>要訂餐請用以下方式：</strong>
+<ol>
+<li><a id="cnFb" href="#" target="_blank" rel="noopener noreferrer">私訊粉絲專頁</a></li>
+<li>到現場直接跟店員點餐</li>
+</ol></div>
+<button type="button" class="sn-go" id="cnOk">我知道了，只看菜單</button>
+</div>
+</section>
+</div>
 <div class="sn" id="shopNotice" role="alertdialog" aria-modal="true" aria-labelledby="snTitle" hidden>
   <section class="sn-card" id="snCard" data-mode="open">
     <div class="sn-band">
@@ -885,7 +912,19 @@ function startRotate(list, tag) {
     }, 450);
   }, 5000);
 }
-function closeShopNotice() { $sn("shopNotice").hidden = true; }
+var calcShown = false;   /* 「這不是線上點餐」提醒：每次開網頁只跳一次，排在營業公告關閉之後 */
+function showCalcNotice() {
+  if (calcShown) return;
+  calcShown = true;
+  $sn("calcNotice").hidden = false;
+  try { $sn("cnOk").focus({ preventScroll: true }); } catch (e) {}
+}
+function closeCalcNotice() { $sn("calcNotice").hidden = true; }
+function closeShopNotice() {
+  var sn = $sn("shopNotice"), wasOpen = !sn.hidden;
+  sn.hidden = true;
+  if (wasOpen) showCalcNotice();
+}
 function applyShopNotice(d) {
   var firstApply = !shopNoticeReady;
   shopNoticeReady = true;
@@ -939,11 +978,16 @@ function applyShopNotice(d) {
   $sn("snClose").addEventListener("click", closeShopNotice);
   $sn("snGo").addEventListener("click", closeShopNotice);
   $sn("shopNotice").addEventListener("click", function (e) { if (e.target === $sn("shopNotice")) closeShopNotice(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeShopNotice(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { if (!$sn("shopNotice").hidden) closeShopNotice(); else closeCalcNotice(); } });
+  if (/^https:\/\//i.test(FB_URL)) $sn("cnFb").href = FB_URL; else $sn("cnFb").removeAttribute("href");
+  $sn("cnClose").addEventListener("click", closeCalcNotice);
+  $sn("cnOk").addEventListener("click", closeCalcNotice);
+  $sn("calcNotice").addEventListener("click", function (e) { if (e.target === $sn("calcNotice")) closeCalcNotice(); });
+  setTimeout(function () { if (!calcShown && $sn("shopNotice").hidden) showCalcNotice(); }, 8000);   /* 保險：營業公告若一直沒跳出來，也要讓客人看到這則提醒 */
   setTimeout(function () { if (!shopNoticeReady) applyShopNotice(null); }, 5000);   /* 連線太慢或失敗：先當作有營業 */
 })();
 setInterval(function () { if (shopNoticeReady) applyShopNotice(lastShopData); }, 30000);   /* 每 30 秒檢查時間，15:00／23:00 自動切換公告（同狀態不會重跳） */
-var MENU_VERSION = "1224-d";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
+var MENU_VERSION = "1224-e";   /* 版本號：網址加 ?debug=1 會顯示在右下角，方便確認換的是哪一版 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, noticeTried = false;
 /* 店家公告：只讀收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準） */
 function pollNotice() {
