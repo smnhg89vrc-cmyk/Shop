@@ -2302,16 +2302,16 @@ function watchTopic(topic, fn) {
   try {
     var es = new EventSource("https://ntfy.sh/" + topic + "/sse"), timer = null;
     es.onmessage = function () { clearTimeout(timer); timer = setTimeout(fn, 400); };
-    es.onerror = function () {};
+    es.onerror = function () { if (es.readyState === 2) { delete liveES[topic]; setTimeout(function () { if (!document.hidden) { watchTopic(topic, fn); fn(); } }, 60000); } };
     liveES[topic] = es;
   } catch (e) {}
 }
 function stopLive() { Object.keys(liveES).forEach(function (k) { try { liveES[k].close(); } catch (e) {} delete liveES[k]; }); }
 function startLive() { watchTopic(STOCK_TOPIC, pollStock); watchTopic(NOTICE_TOPIC, pollNotice); watchTopic(SLOT_TOPIC, pollSlots); }
 startLive();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 30000);
-setInterval(function () { if (!document.hidden) pollStock(); }, 30000);
-setInterval(function () { if (!document.hidden) pollSlots(); }, 20000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 180000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 180000);
+setInterval(function () { if (!document.hidden) pollSlots(); }, 180000);
 setInterval(function () {   /* 每 30 秒對一次時間，15:00／23:00 到點自動切換已打烊公告（同狀態不會重跳） */
   if (document.hidden) return;
   updatePauseNotice();

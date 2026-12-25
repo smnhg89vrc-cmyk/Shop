@@ -1056,8 +1056,19 @@ function applyPrices(map) {
 try { applyPrices(JSON.parse(localStorage.getItem(PRICE_KEY))); } catch (e) {}
 pollNotice();
 pollStock();
-setInterval(function () { if (!document.hidden) pollNotice(); }, 45000);
-setInterval(function () { if (!document.hidden) pollStock(); }, 60000);
+setInterval(function () { if (!document.hidden) pollNotice(); }, 180000);
+setInterval(function () { if (!document.hidden) pollStock(); }, 180000);
+/* 1225-a：即時連線；被限流或斷線而關閉時，60 秒後自動重連 */
+var liveX={};
+function watchX(topic,fn){
+  if(!window.EventSource||liveX[topic])return;
+  var es,timer=null;
+  try{es=new EventSource("https://ntfy.sh/"+topic+"/sse")}catch(e){return}
+  es.onmessage=function(){clearTimeout(timer);timer=setTimeout(fn,400)};
+  es.onerror=function(){if(es.readyState===2){delete liveX[topic];setTimeout(function(){watchX(topic,fn)},60000)}};
+  liveX[topic]=es;
+}
+watchX(NOTICE_TOPIC, pollNotice); watchX(STOCK_TOPIC, pollStock);
 document.addEventListener("visibilitychange", function () {
   if (!document.hidden) { pollNotice(); pollStock(); }
 });
@@ -1114,7 +1125,7 @@ document.getElementById("payPanel").addEventListener("click", function (e) {
 var _updateBase = update;
 update = function () { _updateBase(); renderPay(); };
 pollStock();
-setInterval(pollStock, 45000);
+/* 1225-a：移除重複的菜單定時查詢 */
 document.addEventListener("visibilitychange", function () { if (!document.hidden) pollStock(); });
 
 update();

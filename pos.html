@@ -1146,7 +1146,7 @@ let posSyncES=null,posSyncSending=new Set();
 function connectPosSync(){
   if(!POS_SYNC_TOPIC||typeof EventSource==="undefined")return;
   try{if(posSyncES)posSyncES.close()}catch(e){}
-  try{posSyncES=new EventSource("https://ntfy.sh/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onmessage=e=>{try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(e.data)))}catch(x){}}}catch(e){}
+  try{posSyncES=new EventSource("https://ntfy.sh/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onerror=()=>{if(posSyncES.readyState===2)setTimeout(()=>{if(posSyncES&&posSyncES.readyState===2)connectPosSync()},60000)};posSyncES.onmessage=e=>{try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(e.data)))}catch(x){}}}catch(e){}
   pollPosSync();
 }
 function saveO(){
@@ -1265,7 +1265,7 @@ function connect(){
     if(typeof EventSource!=="undefined"){
       es=new EventSource("https://ntfy.sh/"+ORDER_TOPIC+"/sse?since="+encodeURIComponent(since));
       es.onopen=()=>{online=true;renderOrders();pollMissed()};
-      es.onerror=()=>{online=false;renderOrders();pollMissed()};
+      es.onerror=()=>{online=false;renderOrders();if(es&&es.readyState===2)setTimeout(()=>{if(es&&es.readyState===2)connect()},60000)};
       es.onmessage=e=>{try{handleMsg(JSON.parse(e.data));saveO();renderOrders()}catch(x){}};
     }else{online=false;renderOrders()}
   }catch(e){online=false;renderOrders()}
@@ -1282,7 +1282,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){connect()
 window.addEventListener("online",()=>{connect();pollMissed()});
 window.addEventListener("pageshow",()=>{connect();pollMissed()});
 /* SSE 可能短暫斷線；定時用 ntfy JSON API 補查游標之後的訊息。 */
-setInterval(pollMissed,60000);
+setInterval(pollMissed,180000);
 
 /* ---------- 排序 / 取餐倒數 / 時段管理 ---------- */
 let sortMode="placed";
@@ -1364,7 +1364,7 @@ function pollSlotTopic(){
     slotMapPOS=map;renderSlotMgr();
   }).catch(()=>{});
 }
-setInterval(pollSlotTopic,60000);
+setInterval(pollSlotTopic,180000);
 function releaseSlot(v,codes){
   smFresh();
   codes.forEach(c=>{sm.r[c]=v;delete slotMapPOS[c];postSlotFree(c);freedSent.add(c)});
@@ -1547,11 +1547,22 @@ function pollPauseSync(){
 
 /* ---------- 開始 ---------- */
 $("qd").value=ymd(Date.now());
-renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,60000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishNotice(false);publishStock(true);setInterval(()=>{publishNotice(false);publishStock(true)},20*60*1000); /* 1224-a：公告先送 */
+renderMenu();renderPay();setView("pos");renderOrders();connect();connectPosSync();setInterval(pollPosSync,180000);window.addEventListener("online",()=>{connectPosSync();pollPosSync()});document.addEventListener("visibilitychange",()=>{if(!document.hidden){connectPosSync();pollPosSync()}});publishNotice(false);publishStock(true);setInterval(()=>{publishNotice(false);publishStock(true)},20*60*1000); /* 1224-a：公告先送 */
 setInterval(checkDailyRollover,30000);
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)checkDailyRollover()});
 window.addEventListener("pageshow",checkDailyRollover);
-paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();clearExpiredClosed();setInterval(clearExpiredClosed,60000);setInterval(pollPauseSync,90000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+paintCtl();paintSort();paintPrintCtl();pollSlotTopic();pollPauseSync();clearExpiredClosed();setInterval(clearExpiredClosed,60000);setInterval(pollPauseSync,180000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPauseSync()});if(lockOn)acquireLock();
+/* 1225-a：即時連線；被限流或斷線而關閉時，60 秒後自動重連 */
+var liveX={};
+function watchX(topic,fn){
+  if(!window.EventSource||liveX[topic])return;
+  var es,timer=null;
+  try{es=new EventSource("https://ntfy.sh/"+topic+"/sse")}catch(e){return}
+  es.onmessage=function(){clearTimeout(timer);timer=setTimeout(fn,400)};
+  es.onerror=function(){if(es.readyState===2){delete liveX[topic];setTimeout(function(){watchX(topic,fn)},60000)}};
+  liveX[topic]=es;
+}
+watchX(NOTICE_TOPIC,pollPauseSync);watchX(SLOT_TOPIC,pollSlotTopic);
 </script>
 </body>
 </html>
