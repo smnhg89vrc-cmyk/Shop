@@ -992,7 +992,7 @@ var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913", noticeSeen = false, notic
 /* 店家公告：只讀收銀頁發出的公告專用頻道（以最後操作時間 pt 最新者為準） */
 function pollNotice() {
   if (!window.fetch) return;
-  fetch("https://ntfy.sh/" + NOTICE_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  fetch("https://salt-order-relay.64zyg85jj6.workers.dev/"+NOTICE_TOPIC+"/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw 0; return r.text(); })
     .then(function (t) {
       var best = null;
@@ -1007,7 +1007,7 @@ function pollNotice() {
 }
 function pollStock() {
   if (!STOCK_TOPIC || !window.fetch) return;
-  fetch("https://ntfy.sh/" + STOCK_TOPIC + "/json?poll=1&since=12h", { cache: "no-store" })
+  fetch("https://salt-order-relay.64zyg85jj6.workers.dev/"+STOCK_TOPIC+"/json?poll=1&since=12h", { cache: "no-store" })
     .then(function (r) { return r.text(); })
     .then(function (t) {
       var last = null, best = null;
@@ -1063,8 +1063,9 @@ var liveX={};
 function watchX(topic,fn){
   if(!window.EventSource||liveX[topic])return;
   var es,timer=null;
-  try{es=new EventSource("https://ntfy.sh/"+topic+"/sse")}catch(e){return}
+  try{es=new EventSource("https://salt-order-relay.64zyg85jj6.workers.dev/"+topic+"/sse")}catch(e){return}
   es.onmessage=function(){clearTimeout(timer);timer=setTimeout(fn,400)};
+  es.onopen=fn;
   es.onerror=function(){if(es.readyState===2){delete liveX[topic];setTimeout(function(){watchX(topic,fn)},60000)}};
   liveX[topic]=es;
 }

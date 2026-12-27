@@ -710,7 +710,7 @@ input[type=date],#cash{
       </div><p class="note" id="noticeModeStatus">選擇公告後，客人端會同步顯示；恢復接單即可關閉公告。</p>
       <div id="slotmgr"></div>
       <p class="note">點「空」的時段＝封鎖（現場客人多、休息時用），再點一次解除。點有 📦 的時段＝開放給其他客人預約（訂單會保留，例如客人不來了）。</p>
-      <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版 · 1224-b</p></div></section>
+      <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版 · 1227-a</p></div></section>
   <section id="v-ledger" hidden>
     <div class="cards" id="cards"></div>
     <div class="box"><h3>收款方式</h3><div id="pays"></div></div>
@@ -1136,7 +1136,7 @@ async function pollPosSync(){
   posSyncBusy=true;flushPosSyncOutbox();
   try{
     const since=posSyncLast?String(Math.max(0,Math.floor(posSyncLast/1000)-30)):"12h";
-    const r=await fetch("https://ntfy.sh/"+POS_SYNC_TOPIC+"/json?poll=1&since="+encodeURIComponent(since),{cache:"no-store"});
+    const r=await fetch("https://salt-order-relay.64zyg85jj6.workers.dev/"+POS_SYNC_TOPIC+"/json?poll=1&since="+encodeURIComponent(since),{cache:"no-store"});
     if(!r.ok)throw new Error("HTTP "+r.status);
     const body=await r.text();
     body.split(/\r?\n/).forEach(line=>{if(!line.trim())return;try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(line)))}catch(e){}});
@@ -1146,7 +1146,7 @@ let posSyncES=null,posSyncSending=new Set();
 function connectPosSync(){
   if(!POS_SYNC_TOPIC||typeof EventSource==="undefined")return;
   try{if(posSyncES)posSyncES.close()}catch(e){}
-  try{posSyncES=new EventSource("https://ntfy.sh/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onerror=()=>{if(posSyncES.readyState===2)setTimeout(()=>{if(posSyncES&&posSyncES.readyState===2)connectPosSync()},60000)};posSyncES.onmessage=e=>{try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(e.data)))}catch(x){}}}catch(e){}
+  try{posSyncES=new EventSource("https://salt-order-relay.64zyg85jj6.workers.dev/"+POS_SYNC_TOPIC+"/sse?since=12h");posSyncES.onerror=()=>{if(posSyncES.readyState===2)setTimeout(()=>{if(posSyncES&&posSyncES.readyState===2)connectPosSync()},60000)};posSyncES.onmessage=e=>{try{handlePosSyncMessage(Object.assign({title:"POS_SYNC"},JSON.parse(e.data)))}catch(x){}}}catch(e){}
   pollPosSync();
 }
 function saveO(){
@@ -1248,7 +1248,7 @@ async function pollMissed(){
   let ctl=null,timer=null;
   try{
     if(window.AbortController){ctl=new AbortController();timer=setTimeout(()=>ctl.abort(),12000)}
-    const url="https://ntfy.sh/"+ORDER_TOPIC+"/json?poll=1&since="+encodeURIComponent(sinceForCatchup());
+    const url="https://salt-order-relay.64zyg85jj6.workers.dev/"+ORDER_TOPIC+"/json?poll=1&since="+encodeURIComponent(sinceForCatchup());
     const r=await fetch(url,{cache:"no-store",signal:ctl?ctl.signal:undefined});
     if(!r.ok)throw new Error("HTTP "+r.status);
     const body=await r.text();
@@ -1263,7 +1263,7 @@ function connect(){
   const since=sinceForCatchup();
   try{
     if(typeof EventSource!=="undefined"){
-      es=new EventSource("https://ntfy.sh/"+ORDER_TOPIC+"/sse?since="+encodeURIComponent(since));
+      es=new EventSource("https://salt-order-relay.64zyg85jj6.workers.dev/"+ORDER_TOPIC+"/sse?since="+encodeURIComponent(since));
       es.onopen=()=>{online=true;renderOrders();pollMissed()};
       es.onerror=()=>{online=false;renderOrders();if(es&&es.readyState===2)setTimeout(()=>{if(es&&es.readyState===2)connect()},60000)};
       es.onmessage=e=>{try{handleMsg(JSON.parse(e.data));saveO();renderOrders()}catch(x){}};
@@ -1349,7 +1349,7 @@ function slotCodes(){
 }
 function pollSlotTopic(){
   if(!SLOT_TOPIC||typeof fetch==="undefined")return Promise.resolve();
-  return fetch("https://ntfy.sh/"+SLOT_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>r.text()).then(t=>{
+  return fetch("https://salt-order-relay.64zyg85jj6.workers.dev/"+SLOT_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>r.text()).then(t=>{
     const evs=[];
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event==="message"){const d=JSON.parse(m.message);d._t=m.time||0;d._id=m.id||"";evs.push(d)}}catch(e){}});
     evs.sort((x,y)=>x._t-y._t||(x._id<y._id?-1:x._id>y._id?1:0));
@@ -1513,7 +1513,7 @@ function publishNotice(copies){
     if(noticeFails===3)toast("⚠️ 公告同步失敗（"+(r.status?"伺服器回應 "+r.status:"網路不通")+"），會自動重試");
   });
   /* ntfy 只保留 12 小時：同一狀態預約 8h、16h…64h 後再送一次，店家手機休眠、隔夜公休公告也不會消失 */
-  if(copies)for(let h=8;h<=64;h+=8)ntfyPost(NOTICE_TOPIC,"公告狀態",n,{delay:h+"h"});
+  /* 1227-a：公告存在自己的 Worker，不會過期，不需預約重送 */
 }
 let lastStockSig="",stockFails=0,stockRetryT=null;
 function publishStock(force){
@@ -1537,7 +1537,7 @@ function publishStock(force){
 /* 多裝置同步：以「最後一次手動操作時間 pt」最新的為準，舊裝置不會蓋掉新狀態 */
 function pollPauseSync(){
   if(typeof fetch==="undefined")return;
-  fetch("https://ntfy.sh/"+NOTICE_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
+  fetch("https://salt-order-relay.64zyg85jj6.workers.dev/"+NOTICE_TOPIC+"/json?poll=1&since=12h",{cache:"no-store"}).then(r=>{if(!r.ok)throw 0;return r.text()}).then(t=>{
     let best=null;
     t.split("\n").forEach(l=>{try{const m=JSON.parse(l);if(m.event!=="message")return;const d=JSON.parse(m.message);if(!d||typeof d.pt!=="number")return;if(!best||d.pt>=best.pt)best=d}catch(e){}});
     smFresh();
@@ -1557,8 +1557,9 @@ var liveX={};
 function watchX(topic,fn){
   if(!window.EventSource||liveX[topic])return;
   var es,timer=null;
-  try{es=new EventSource("https://ntfy.sh/"+topic+"/sse")}catch(e){return}
+  try{es=new EventSource("https://salt-order-relay.64zyg85jj6.workers.dev/"+topic+"/sse")}catch(e){return}
   es.onmessage=function(){clearTimeout(timer);timer=setTimeout(fn,400)};
+  es.onopen=fn;
   es.onerror=function(){if(es.readyState===2){delete liveX[topic];setTimeout(function(){watchX(topic,fn)},60000)}};
   liveX[topic]=es;
 }
