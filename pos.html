@@ -698,9 +698,7 @@ input[type=date],#cash{
 <div class="obanner" id="obanner" hidden role="alert"></div>
 <main class="wrap">
   <section id="v-pos"><div class="olbar" id="olbar" hidden></div><div id="menuCats"></div><div id="menu" class="menu-grid"></div></section>
-  <section id="v-orders" hidden><div class="box"><h3>線上訂單（客人按「送出訂單給店家」後出現）</h3><p class="note" id="ostat"></p>
-    <div class="ops" style="margin:8px 0 12px"><button class="mini" id="shareBtn" type="button">📤 分享點餐連結</button><button class="mini" id="alarmBtn" type="button">🔔 提示音：開</button><button class="mini" id="testBtn" type="button">🔊 測試提示音</button><button class="mini" id="lockBtn" type="button">☀️ 螢幕常亮：關</button><button class="mini" id="sortBtn" type="button">↕ 排序：下單時間（新→舊）</button><button class="mini" id="printWBtn" type="button">🖨️ 紙寬：80mm</button><button class="mini" id="autoPrintBtn" type="button">🖨️ 新訂單自動列印：關</button></div><div id="olist"></div></div>
-    <div class="box"><h3>時段管理（封鎖的時段，客人頁會劃掉）</h3>
+  <section id="v-orders" hidden><div class="box"><h3>時段管理（封鎖的時段，客人頁會劃掉）</h3>
       <div class="ops" style="margin-bottom:10px;flex-wrap:wrap">
         <button class="mini" id="holidayNoticeBtn" type="button">📢 公告今日公休</button>
         <button class="mini" id="busyNoticeBtn" type="button">⏳ 公告目前忙碌</button>
@@ -710,7 +708,9 @@ input[type=date],#cash{
       </div><p class="note" id="noticeModeStatus">選擇公告後，客人端會同步顯示；恢復接單即可關閉公告。</p>
       <div id="slotmgr"></div>
       <p class="note">點「空」的時段＝封鎖（現場客人多、休息時用），再點一次解除。點有 📦 的時段＝開放給其他客人預約（訂單會保留，例如客人不來了）。</p>
-      <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版 · 1227-a</p></div></section>
+      <p class="note" id="verTag">版本：2026-11-23 分享連結＋偽APP＋列印版 · 1227-c</p></div>
+<div class="box"><h3>線上訂單（客人按「送出訂單給店家」後出現）</h3><p class="note" id="ostat"></p>
+    <div class="ops" style="margin:8px 0 12px"><button class="mini" id="shareBtn" type="button">📤 分享點餐連結</button><button class="mini" id="alarmBtn" type="button">🔔 提示音：開</button><button class="mini" id="testBtn" type="button">🔊 測試提示音</button><button class="mini" id="lockBtn" type="button">☀️ 螢幕常亮：關</button><button class="mini" id="sortBtn" type="button">↕ 排序：下單時間（新→舊）</button><button class="mini" id="printWBtn" type="button">🖨️ 紙寬：80mm</button><button class="mini" id="autoPrintBtn" type="button">🖨️ 新訂單自動列印：關</button></div><div id="olist"></div></div></section>
   <section id="v-ledger" hidden>
     <div class="cards" id="cards"></div>
     <div class="box"><h3>收款方式</h3><div id="pays"></div></div>
@@ -1564,6 +1564,27 @@ function watchX(topic,fn){
   liveX[topic]=es;
 }
 watchX(NOTICE_TOPIC,pollPauseSync);watchX(SLOT_TOPIC,pollSlotTopic);
+</script>
+<style>
+#v-orders>.box>h3{cursor:pointer;user-select:none;-webkit-user-select:none;display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:44px}
+#v-orders>.box>h3::after{content:"▲ 收起";flex:none;font-size:13px;opacity:.75}
+#v-orders>.box.fold>h3{margin-bottom:0}
+#v-orders>.box.fold>h3::after{content:"▼ 展開"}
+#v-orders>.box.fold>:not(h3){display:none!important}
+</style>
+<script>
+/* 1227-c：時段管理、線上訂單可收放（時段管理預設收起，訂單預設展開） */
+(function(){
+  [].forEach.call(document.querySelectorAll("#v-orders>.box"),function(box){
+    var h=box.querySelector("h3");
+    if(h.textContent.indexOf("時段管理")===0)box.classList.add("fold");
+    h.setAttribute("role","button");h.tabIndex=0;
+    function flip(){box.classList.toggle("fold");h.setAttribute("aria-expanded",String(!box.classList.contains("fold")))}
+    h.setAttribute("aria-expanded",String(!box.classList.contains("fold")));
+    h.addEventListener("click",flip);
+    h.addEventListener("keydown",function(e){if(e.key==="Enter"||e.key===" "){e.preventDefault();flip()}});
+  });
+})();
 </script>
 </body>
 </html>
