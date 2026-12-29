@@ -1167,7 +1167,8 @@ h2{
 <p class="sub" id="orderTime"></p>
 <p class="num-lbl">我的號碼</p>
 <p class="num serif" id="orderNum">A00</p>
-<p class="meta" id="orderCount"></p>
+<p class="meta" id="orderCount" style="font-size:19px;font-weight:700"></p>
+<p class="meta" style="font-size:17px">👇 請核對下面的品項，沒問題再往下送出</p>
 <ul id="orderLines"></ul>
 <div class="grand"><span>總計</span><strong class="serif" id="orderTotal">NT$ 0</strong></div>
 <div class="send" id="sendBox">
@@ -1245,7 +1246,8 @@ h2{
 <div id="menuCats"></div><div id="menu" class="menu-grid"></div>
 <section aria-labelledby="spiceT" class="spice" id="spice">
 <h2 class="serif" id="spiceT">辣度</h2>
-<p class="sp-note">想吃辣或不要辣，在這裡選（不選就是店家預設）</p>
+<p id="spiceAsk" role="alert" style="display:none;margin:0 0 10px;padding:12px;border-radius:12px;background:#b3261e;color:#fff;font-size:19px;font-weight:700;text-align:center">👇 還沒選辣度，請點一個</p>
+<p class="sp-note">請選一個辣度（不吃辣請選「不辣」）</p>
 <div class="spgrid">
 <label class="sp"><input name="spice" type="radio" value="不辣"/><span class="se">🚫🌶️</span><span class="st">不辣</span></label>
 <label class="sp"><input name="spice" type="radio" value="小辣"/><span class="se">🌶️</span><span class="st">小辣</span></label>
@@ -1327,7 +1329,7 @@ var APPS = ["台灣Pay","歐付寶","橘子支付","全盈+PAY","全支付","ica
 var ORDER_TOPIC = "salt-chicken-jn7ovfnl4u4als62";
 var RELAY = "https://salt-order-relay.64zyg85jj6.workers.dev/";   /* 發送一律經過 Cloudflare Worker（ntfy.sh 已封鎖網頁直接發送） */
 var ORDER_SERVER = RELAY;
-var POS_VERSION = "1227-c";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
+var POS_VERSION = "1228-a";   /* 1224-b：手動已打烊開關；?debug=1 會顯示版本 */
 var NOTICE_TOPIC = "salt-notice-549f79bbb6c4c7375913";   /* 店家公休／忙碌公告專用頻道（和餐點計算機同一條） */
 /* 營業時間與社群連結（連結請貼完整網址，例如 https://www.facebook.com/你的粉專；留空就不顯示） */
 var OPEN_TIME = "18:00", CLOSE_TIME = "23:00";
@@ -2142,8 +2144,23 @@ document.getElementById("timePick").addEventListener("click", function (e) {
   var sl = e.target.closest("button[data-v]");
   if (sl && !sl.disabled) { autoPicked = false; document.getElementById("custTime").value = sl.getAttribute("data-v"); renderTimePick(); }
 });
+var spiceAsked = false;   /* 1228-a：沒選辣度先帶客人去選，選好再看點餐清單確認 */
+function askSpice() {
+spiceAsked = true;
+document.getElementById("spiceAsk").style.display = "block";
+var box = document.getElementById("spice");
+box.style.outline = "4px solid #ff5a4d";
+box.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+document.getElementById("spice").addEventListener("change", function () {
+if (!getSpice()) return;
+document.getElementById("spiceAsk").style.display = "none";
+this.style.outline = "";
+if (spiceAsked) { spiceAsked = false; setTimeout(openOrder, 500); }
+});
 function openOrder() {
   var n = count();
+if (n && !getSpice()) { askSpice(); return; }
   if (!n) {
     showPop({ title: "還沒點餐喔", text: "先選幾樣喜歡的吧" });
     return;
@@ -2167,7 +2184,8 @@ function openOrder() {
   orderEl.classList.add("open");
   document.body.style.overflow = "hidden";
   orderEl.scrollTop = 0;
-  document.getElementById("orderBack").focus();
+  document.getElementById("orderBack").focus({ preventScroll: true });
+orderEl.scrollTop = 0;
   try {
     if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function (l) { wake = l; }).catch(function () {});
   } catch (e) {}
